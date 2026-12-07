@@ -30,8 +30,8 @@ between the hands; `u` runs along the arc from the end of the swell (0) to the
 minute tip (1).
 
 **Decided, not yet in `main.c`:** hour tip width 1/2 of the body and swell
-length 1/3 of the body (section 5.6), to land together with denser sampling
-at the hour tip (section 6); settings ranges for the hand lengths (section 8).
+length 1/3 of the body (section 5.6), to land together with the sampling
+change (section 6, proposed); settings ranges for the hand lengths (section 8).
 
 **Open:** section 9.
 
@@ -303,24 +303,51 @@ shape at every size: each edge rises at a slope of `(1 - t) / (2q)`.
 
 ## 6. Sampling
 
-49 samples: 8 segments on the hour stem, 30 on the connector, 10 on the
-minute stem.
+Today: 49 samples, a fixed 8 segments on the hour stem, 30 on the connector and
+10 on the minute stem, whatever the face size or width.
 
-- **The connector is not under-sampled.** Chord error at 30 segments is
-  0.024-0.055 px, under the 0.38 px vertex rounding; at 200 segments the curve
-  is unchanged and only the rounding re-rolls (about 185 px move). Samples are
-  uniform in the Hermite parameter, which bunches them where the curvature is
-  highest; arc-length spacing would be 7.6 times worse (sagitta 0.884 against
-  0.116 px).
-- **The hour swell is under-sampled.** One or two hour-stem samples fall inside
-  the 2.5-3 px swell, so the 3 to 6 px rise is drawn as a single step. Samples
-  should be dense at the hour tip, where the quadratic is also steepest. Denser
-  is not always better: at 0.17 px spacing neighbouring vertices round onto the
-  same pixels and the outline draws stray spurs (0.33 px spacing was used for
-  the tip studies). To be done with the swell and tip change.
-- **The polygon tangent** (bisector of the adjacent chords) against a
-  near-exact tangent: 9 pixels changed over five positions at shipped widths,
-  35 at triple widths. Kept.
+**Proposed rule (A9; not yet decided).** Per piece, the fewest segments that
+keep the drawn edge within ε = 1/4 px of the true edge (the vertex rounding is
+0.38 px on average), with spacing no closer than about 1 px.
+
+| piece | limited by | segments | emery | gabbro |
+| --- | --- | --- | --- | --- |
+| hour swell | the 1 px spacing floor (the swell's curve alone would allow 0.9-1.3 px) | ceil(body / 3) | 2 (4 at 12 px) | 2 (4 at 12 px) |
+| rest of each stem | nothing: the quadratic stays within 1/4 px over a whole stem | 1 | 1 | 1 |
+| connector | edge error, which grows with R and falls with the square of the count | ceil(sqrt(1.04 R / ε)) | 21 | 24 |
+
+That is 26 samples on emery and 29 on gabbro, against 49; square roots per
+rebuild about 4 per sample (110 and 122, against 202). Measured over the clock
+on both boards, at 6 and 12 px bodies, with tip 1/2 and swell 1/3:
+
+- **Edge error stays under ε:** worst 0.18 px on emery and 0.19 on gabbro, all
+  of it on the connector. Today's counts exceed ε at the hour tip as soon as
+  the swell scales with the body: 0.22 px on emery at 12 px, 0.32 / 0.44 px on
+  gabbro at 6 / 12 px.
+- **The connector count is set by the edge error, not by the overlap spec.**
+  The pivot is always a sample, so the closest approach to the centre near
+  overlap is the same at every count (within 0.07 px of the true curve on
+  emery, 0.09 on gabbro). Pixel counts cannot rank connector counts: one
+  segment more or less already re-rolls about 36k px over the clock on emery
+  (49k on gabbro), and 21 against 30 moves only twice that. By eye, 12 segments
+  (0.44 px error) draws ragged diagonals and a speckled arc, 16 (0.30 px) is
+  borderline, and 21 or 24 cannot be told from 30.
+- **One segment per stem draws cleaner hands.** Each extra vertex on a straight
+  edge rounds independently, and the drawn weight jumps where neighbours round
+  apart; a single segment gives an even line. The minute stem change moves 21k
+  px over the clock on emery (25k on gabbro), the hour stem 16k (20k).
+- **The 1 px floor is real.** At 0.33 px spacing (45 hour-stem segments, the
+  spacing the tip studies in 5.6 were drawn at) the rounded outline runs
+  backwards on 257 of 720 minutes and draws stray pixels at the tip. The short
+  outline segments also land at horizontal, vertical or 45 degrees and skip
+  antialiasing, so those tips looked crisper than the watch would draw them.
+  At the proposed spacing there are no backward edges on either board.
+
+The connector stays sampled uniformly in the Hermite parameter, which bunches
+samples where the curvature is highest (arc-length spacing would be 7.6 times
+worse). The polygon tangent, the bisector of the adjacent chords, against a
+near-exact tangent: 9 pixels changed over five positions at shipped widths, 35
+at triple widths; kept.
 
 ## 7. Cost and code structure
 
@@ -356,8 +383,8 @@ divisions inside them**; all storage static (about 1.2 KB), no allocation, one
 
 ## 9. Open
 
-- Land the 1/3 swell, the 1/2 tip and dense hour-tip sampling in `main.c`
-  (`check_profile.py` changes with it).
+- Decide the sampling rule (section 6), then land it with the 1/3 swell and the
+  1/2 tip in `main.c` (`check_profile.py` changes with it).
 - Hand-length, width and stem settings with the ranges in section 8, and a
   settings page.
 - Emery to gabbro (260 x 260, round): the hands scale with the face but the
@@ -446,6 +473,21 @@ hands more than 15 degrees apart. Fold: half the polygon width against the dense
 turning radius; holes are black pixels at least 1 px inside the polygon.
 Overlap defects: non-white pixels where the polygon's winding has magnitude 2 or
 more, and the same with the two halves drawn as separate paths.
+
+**A9. Sampling.** `main.c` compiled with 1-segment stems and N connector
+segments; stem samples inserted in Python along the straight stems (checked
+pixel-identical to `main.c` at today's counts, 720 of 720 minutes on both
+boards). Profile tip 1/2, swell 1/3, quadratic; bodies 6 and 12 px; emery and
+gabbro. Variants: 45 / 30 / 10 and 8 / 30 / 10 uniform; derived stems with
+connector 12, 16, 21, 24, 30. Measures over the clock: worst distance of the
+float centerline and edges from a dense reference (connector 240, stems at 0.1
+and 0.25 px), edges only where the hands are more than 30 degrees apart (45 at
+12 px) to avoid the fold; closest approach to the centre for d <= 15 against
+the reference; backward edges of the rounded outline against the centerline's
+direction; pixels against both uniform variants by kind; the noise floor as
+connector N against N +- 1. Crops: hour tip at 7x (10:10, 03:00, 07:20, 01:50,
+05:25), centre at 4x (12:01, 12:02, 12:04, 07:38, 10:10), minute stem at 6x
+(10:10, 01:13, 08:20, 05:37, 11:47).
 
 **A8. Hand-length research.** Sources: Esslinger, "How to determine what clock
 hand size to use"; Quill & Pad, "The secret to good watch design: the art of
