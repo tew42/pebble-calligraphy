@@ -1,13 +1,17 @@
 /*
  * The settings page, built for the watch it configures: stroke weight and
  * minute tip have their own pixel ranges and defaults per watch, matching the
- * limits in src/c/main.c.  The minute tip is sent in half pixels (a list value
- * of "2" is 1 px).
+ * limits in src/c/main.c.  The minute tip is in half pixels (a list value of
+ * 2 is 1 px) and, like every setting, reaches the watch as an integer.
  */
 var WATCHES = {
   emery: { weight: { min: 5, max: 15, def: 6 }, tipMaxHalfPx: 10 },
   gabbro: { weight: { min: 6, max: 20, def: 8 }, tipMaxHalfPx: 12 }
 };
+
+function watchFor(platform) {
+  return WATCHES[platform] || WATCHES.emery;
+}
 
 function tipOptions(maxHalfPx) {
   var options = [];
@@ -17,8 +21,8 @@ function tipOptions(maxHalfPx) {
   return options;
 }
 
-module.exports = function buildConfig(platform) {
-  var watch = WATCHES[platform] || WATCHES.emery;
+function build(platform) {
+  var watch = watchFor(platform);
   return [
     { type: 'heading', defaultValue: 'Calligraphy' },
     {
@@ -39,7 +43,8 @@ module.exports = function buildConfig(platform) {
           messageKey: 'MinuteTip',
           label: 'Minute tip',
           defaultValue: '2',
-          options: tipOptions(watch.tipMaxHalfPx)
+          options: tipOptions(watch.tipMaxHalfPx),
+          serializeValueAs: 'integer'
         }
       ]
     },
@@ -69,4 +74,26 @@ module.exports = function buildConfig(platform) {
     },
     { type: 'submit', defaultValue: 'Save' }
   ];
-};
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+/* Clay keeps one saved set per phone, shared by every watch; a value saved on
+   one watch can be out of range on another (a 6 px minute tip on emery would
+   leave the list blank and send nothing usable).  Pulls them into range. */
+function savedInRange(saved, platform) {
+  var watch = watchFor(platform);
+  var inRange = {};
+  if (saved.StrokeWeight !== undefined) {
+    inRange.StrokeWeight = clamp(Number(saved.StrokeWeight) || watch.weight.def,
+                                 watch.weight.min, watch.weight.max);
+  }
+  if (saved.MinuteTip !== undefined) {
+    inRange.MinuteTip = String(clamp(parseInt(saved.MinuteTip, 10) || 2, 2, watch.tipMaxHalfPx));
+  }
+  return inRange;
+}
+
+module.exports = { build: build, savedInRange: savedInRange };
