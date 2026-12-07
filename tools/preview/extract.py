@@ -74,10 +74,10 @@ int main(void) {
     update_cumulative_lengths();
     printf("T %d %d %u %.6f\n",
            hour, minute, r.pivot_index,
-           s_cumulative_length[CENTERLINE_POINT_COUNT - 1]);
+           s_cumulative_length[s_centerline_point_count - 1]);
 
-    build_stroke_polygon(r.pivot_index);
-    for (int i = 0; i < POLYGON_POINT_COUNT; ++i) {
+    build_stroke_polygon();
+    for (int i = 0; i < 2 * s_centerline_point_count; ++i) {
       printf("P %d %d %d\n", i, s_polygon_points[i].x, s_polygon_points[i].y);
     }
   }

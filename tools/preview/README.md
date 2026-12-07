@@ -8,7 +8,7 @@ or cairo.
 cd tools/preview
 python3 check_raster.py    # the renderer reproduces the firmware, bit for bit
 python3 check_c_pivot.py   # main.c's pivot rule is D1 as designed
-python3 check_profile.py   # main.c's width profile is the designed quadratic
+python3 check_profile.py   # main.c's sampling, widths and drawing are as designed
 python3 check_c_build.py   # the geometry compiles standalone; cost per rebuild
 python3 render.py && ./shot.sh raster-face   # look at the face
 ```
@@ -56,9 +56,10 @@ changes with it.
   different (docs/stroke-design.md, section 2); those captures are not committed.
 - `check_c_pivot.py`: `calculate_pivot_point`, lifted verbatim and compiled,
   against the D1 formula over 720 positions in six stem configurations.
-- `check_profile.py`: the designed profile evaluated in Python against
-  `main.c`'s widths (within float32) and drawing (pixel-identical) on all 720
-  minutes.
+- `check_profile.py`: the designed sampling, width profile and outline
+  rounding evaluated in Python against `main.c`'s sample counts and swell
+  spacing (exact), widths (within float32) and drawing (pixel-identical), on
+  all 720 minutes on emery and gabbro.
 - `check_c_build.py`: the geometry path compiles on its own; square roots and
   divisions per rebuild, desktop time, and a checksum.
 

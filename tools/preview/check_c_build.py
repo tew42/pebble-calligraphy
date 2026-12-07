@@ -92,12 +92,10 @@ int main(int argc, char **argv) {
             hour_to_pebble_angle(hour, minute),
             minute_to_pebble_angle(minute)
           );
-        build_stroke_polygon(
-          result.pivot_index
-        );
+        build_stroke_polygon();
         checksum +=
-          s_polygon_points[10].x +
-          s_polygon_points[60].y +
+          s_polygon_points[5].x +
+          s_polygon_points[2 * s_centerline_point_count - 6].y +
           result.pivot_index;
       }
     }

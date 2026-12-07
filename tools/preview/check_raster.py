@@ -248,8 +248,10 @@ specs = []
 for f in built:
     points = [(x, y) for x, y, *_ in f["centerline"]]
     widths = [row[3] for row in f["centerline"]]
-    specs.append((polygon.polygon_from(points, widths,
-                                       polygon.bisector_tangents(points)),
+    specs.append((polygon.rounded_toward(
+                      polygon.polygon_from(points, widths,
+                                           polygon.bisector_tangents(points)),
+                      points),
                   [(x, y) for x, y, *_ in f["centerline"][f["pivot"]:]]))
 replayed = raster.render_polygons(specs)
 check("frames returned by render_polygons", len(replayed), len(t_times))

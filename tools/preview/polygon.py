@@ -51,8 +51,33 @@ def polygon_from(points, widths, tangents):
     return left + right[::-1]
 
 
+def _round(v):
+    return int(v + 0.5) if v >= 0 else int(v - 0.5)
+
+
 def rounded(points):
     """vec2_to_gpoint: round half away from zero."""
-    def r(v):
-        return int(v + 0.5) if v >= 0 else int(v - 0.5)
-    return [(r(x), r(y)) for x, y in points]
+    return [(_round(x), _round(y)) for x, y in points]
+
+
+TIE_TOLERANCE = 1e-4   # ROUNDING_TIE_TOLERANCE
+
+
+def _round_toward(v, reference):
+    nearest = _round(v)
+    offset = v - nearest
+    if abs(abs(offset) - 0.5) >= TIE_TOLERANCE:
+        return nearest
+    other = nearest + 1 if offset > 0 else nearest - 1
+    return other if abs(other - reference) < abs(nearest - reference) else nearest
+
+
+def rounded_toward(polygon, points):
+    """build_stroke_polygon's rounding: a vertex halfway between two pixels goes
+    to the one nearer its centerline sample (vec2_to_gpoint_toward). The
+    polygon runs out along one side and back along the other, so vertex i and
+    vertex 2n-1-i both belong to sample i. Returned as floats, ready for
+    `raster.render_polygons`, whose plain rounding leaves them unchanged."""
+    references = list(points) + list(points)[::-1]
+    return [(float(_round_toward(x, cx)), float(_round_toward(y, cy)))
+            for (x, y), (cx, cy) in zip(polygon, references)]

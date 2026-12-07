@@ -21,17 +21,17 @@ each study well enough to rebuild it on the harness.
 | Stems | straight radial runs: the outer 25% of the hour hand, 40% of the minute hand |
 | Connector | two minimum-bending cubic Hermite pieces joined at a pivot P |
 | Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
-| Width | 3 px hour tip swelling to the 6 px body over the first 5% of the hour side, then `w = 1 + 5 (1 - u)^2` to the 1 px minute tip |
-| Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half |
+| Width | hour tip 1/2 of the 6 px body, swelling to the body over 1/3 of the body's width of arc (2 px), then `w = 1 + 5 (1 - u)^2` to the 1 px minute tip |
+| Sampling | the swell at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
+| Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half; outline vertices halfway between pixels round toward the centerline |
 
 `C` is the watch centre; `u_h`, `u_m` are the unit radials to the inner stem
 ends; `r_h = 0.45 R` and `r_m = 0.54 R` are their radii; `d` is the angle
 between the hands; `u` runs along the arc from the end of the swell (0) to the
 minute tip (1).
 
-**Decided, not yet in `main.c`:** hour tip width 1/2 of the body and swell
-length 1/3 of the body (section 5.6), to land together with the sampling
-change (section 6, proposed); settings ranges for the hand lengths (section 8).
+**Decided, not yet in `main.c`:** settings ranges for the hand lengths
+(section 8).
 
 **Open:** section 9.
 
@@ -303,10 +303,10 @@ shape at every size: each edge rises at a slope of `(1 - t) / (2q)`.
 
 ## 6. Sampling
 
-Today: 49 samples, a fixed 8 segments on the hour stem, 30 on the connector and
-10 on the minute stem, whatever the face size or width.
+Before: 49 samples, a fixed 8 segments on the hour stem, 30 on the connector
+and 10 on the minute stem, whatever the face size or width.
 
-**Proposed rule (A9; not yet decided).** Per piece, the fewest segments that
+**Rule, in `main.c` (A9).** Per piece, the fewest segments that
 keep the drawn edge within ε = 1/4 px of the true edge (the vertex rounding is
 0.38 px on average), with spacing no closer than about 1 px.
 
@@ -317,11 +317,11 @@ keep the drawn edge within ε = 1/4 px of the true edge (the vertex rounding is
 | connector | edge error, which grows with R and falls with the square of the count | ceil(sqrt(1.04 R / ε)) | 21 | 24 |
 
 That is 26 samples on emery and 29 on gabbro, against 49; square roots per
-rebuild about 4 per sample (110 and 122, against 202). Measured over the clock
+rebuild fall from 202 to 112 on emery. Measured over the clock
 on both boards, at 6 and 12 px bodies, with tip 1/2 and swell 1/3:
 
 - **Edge error stays under ε:** worst 0.18 px on emery and 0.19 on gabbro, all
-  of it on the connector. Today's counts exceed ε at the hour tip as soon as
+  of it on the connector. The old counts exceed ε at the hour tip as soon as
   the swell scales with the body: 0.22 px on emery at 12 px, 0.32 / 0.44 px on
   gabbro at 6 / 12 px.
 - **The connector count is set by the edge error, not by the overlap spec.**
@@ -340,10 +340,10 @@ on both boards, at 6 and 12 px bodies, with tip 1/2 and swell 1/3:
   axis its centerline sits on whole pixels, and an even stroke width puts both
   polygon edges exactly on .5. `vec2_to_gpoint` rounds halves away from zero,
   which on screen is always down and right, so one edge keeps its row and the
-  other gains one: a one-sided jog at 03:00, 06:00, 09:00, 12:00. The proposed
-  rule hits this at the swell's end, a sample whose width is exactly the body;
-  today's sampling hits it at the tip once the body is 12 px. **Proposed fix:**
-  break ties on polygon vertices toward the centerline. Symmetric by
+  other gains one: a one-sided jog at 03:00, 06:00, 09:00, 12:00. The new rule
+  hits this at the swell's end, a sample whose width is exactly the body; the
+  old sampling hits it at the tip once the body is 12 px. **Fix, in `main.c`:**
+  ties on outline vertices round toward the centerline. Symmetric by
   construction; it changes 8-20 minutes over the clock per board and width
   (60-140 px), and the axis-aligned tips draw clean and symmetric.
 - **The 1 px floor is real.** At 0.33 px spacing (45 hour-stem segments, the
@@ -351,7 +351,7 @@ on both boards, at 6 and 12 px bodies, with tip 1/2 and swell 1/3:
   backwards on 257 of 720 minutes and draws stray pixels at the tip. The short
   outline segments also land at horizontal, vertical or 45 degrees and skip
   antialiasing, so those tips looked crisper than the watch would draw them.
-  At the proposed spacing there are no backward edges on either board.
+  At the rule's spacing there are no backward edges on either board.
 
 The connector stays sampled uniformly in the Hermite parameter, which bunches
 samples where the curvature is highest (arc-length spacing would be 7.6 times
@@ -361,13 +361,15 @@ at triple widths; kept.
 
 ## 7. Cost and code structure
 
-Per rebuild (once a minute; `check_c_build.py`): **202 square roots, 606
-divisions inside them**; all storage static (about 1.2 KB), no allocation, one
-`gpath` for the app's life, minute ticks only, geometry cached on the time.
+Per rebuild on emery (once a minute; `check_c_build.py`): **112 square roots,
+336 divisions inside them** (202 and 606 with the old sampling); all storage
+static (about 1 KB, sized for the largest sample count), no allocation, one
+`gpath` for the app's life with its point count set when the geometry is
+built, minute ticks only, geometry cached on the time.
 
 - `square_root_float`'s three Newton steps reach float precision (8.9e-8
   relative); two would be 13 times too coarse, four gain nothing.
-- About 96 square roots could be saved by caching segment directions for the
+- About 48 square roots could be saved by caching segment directions for the
   polygon tangents (bit-identical output). Not done: it would make the tangent
   function valid only after the arc-length pass, against the file's convention
   of self-contained functions. One of that function's guards is load-bearing:
@@ -393,8 +395,6 @@ divisions inside them**; all storage static (about 1.2 KB), no allocation, one
 
 ## 9. Open
 
-- Decide the sampling rule (section 6), then land it with the 1/3 swell and the
-  1/2 tip in `main.c` (`check_profile.py` changes with it).
 - Hand-length, width and stem settings with the ranges in section 8, and a
   settings page.
 - Emery to gabbro (260 x 260, round): the hands scale with the face but the

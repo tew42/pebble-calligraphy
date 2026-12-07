@@ -121,7 +121,7 @@ typedef struct Window Window;
 # each line corresponds to one line of the watchface's own draw routine.
 DRIVER = r"""
 static uint8_t s_framebuffer[DISP_COLS * DISP_ROWS];
-static GPoint s_core[CENTERLINE_POINT_COUNT];
+static GPoint s_core[CENTERLINE_POINT_CAPACITY];
 
 int main(int argc, char **argv) {
   FILE *frames = NULL;
@@ -144,15 +144,16 @@ int main(int argc, char **argv) {
       hour_to_pebble_angle(hour, minute),
       minute_to_pebble_angle(minute));
     update_cumulative_lengths();
-    build_stroke_polygon(r.pivot_index);
+    build_stroke_polygon();
+    const int point_count = s_centerline_point_count;
 
     int core_count = 0;
-    if (r.pivot_index < CENTERLINE_POINT_COUNT) {
-      for (int i = r.pivot_index; i < CENTERLINE_POINT_COUNT; ++i) {
+    if (r.pivot_index < point_count) {
+      for (int i = r.pivot_index; i < point_count; ++i) {
         s_core[core_count++] = vec2_to_gpoint(s_centerline[i]);
       }
     }
-    replay_passes(&context, s_polygon_points, POLYGON_POINT_COUNT,
+    replay_passes(&context, s_polygon_points, 2 * point_count,
                   s_core, core_count);
 
     /* Per-frame census, so a 720-minute sweep can be compared without moving
@@ -170,10 +171,10 @@ int main(int argc, char **argv) {
     }
     printf("T %d %d %u %.6f %d %d %d %d %d %lu\n",
            hour, minute, r.pivot_index,
-           s_cumulative_length[CENTERLINE_POINT_COUNT - 1],
+           s_cumulative_length[point_count - 1],
            level[0], level[1], level[2], level[3], other, hash);
 
-    for (int i = 0; i < POLYGON_POINT_COUNT; ++i) {
+    for (int i = 0; i < 2 * point_count; ++i) {
       printf("P %d %d %d\n", i, s_polygon_points[i].x, s_polygon_points[i].y);
     }
 
@@ -195,7 +196,9 @@ def render_polygons(specs, board="emery"):
     """Rasterize polygons built in Python, through the same four draw passes.
 
     `specs` is a sequence of (polygon, core) point lists in framebuffer
-    coordinates, unrounded -- the driver applies main.c's own rounding. Returns
+    coordinates, unrounded -- the driver applies main.c's plain rounding, so pass
+    the polygon through `polygon.rounded_toward` first for the outline's tie
+    rule. Returns
     a frame dict per spec, shaped like gather's but without the geometry fields,
     since the caller supplied the geometry.
     """
