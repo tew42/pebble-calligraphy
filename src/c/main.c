@@ -36,6 +36,8 @@
  * the outline draws stray spurs):
  *
  *   hour swell     ceil(swell length / MINIMUM_SAMPLE_SPACING)
+ *   minute release ceil(release length / MINIMUM_SAMPLE_SPACING), none when
+ *                  the minute tip has no fill (MINUTE_TIP_WIDTH 1 px)
  *   rest of a stem 1 (the width varies too slowly to need more)
  *   connector      ceil(sqrt(CONNECTOR_ERROR_COEFFICIENT * radius /
  *                            EDGE_TOLERANCE)), 21 on emery, 24 on gabbro
@@ -48,14 +50,15 @@
 #define CONNECTOR_ERROR_COEFFICIENT 1.04f
 
 #define HOUR_SWELL_SEGMENTS_MAX 8
+#define MINUTE_RELEASE_SEGMENTS_MAX 8
 #define CONNECTOR_SEGMENTS_MIN 4
 #define CONNECTOR_SEGMENTS_MAX 32
 
-/* Hour tip, swell samples, the rest of the hour stem, the connector, and the
-   minute stem as one segment. */
+/* Hour tip, swell samples, the rest of the hour stem, the connector, the rest
+   of the minute stem, and the release samples. */
 #define CENTERLINE_POINT_CAPACITY \
   (1 + HOUR_SWELL_SEGMENTS_MAX + 1 + \
-   CONNECTOR_SEGMENTS_MAX + 1)
+   CONNECTOR_SEGMENTS_MAX + 1 + MINUTE_RELEASE_SEGMENTS_MAX)
 
 #define POLYGON_POINT_CAPACITY \
   (CENTERLINE_POINT_CAPACITY * 2)
@@ -77,6 +80,11 @@
    tip is the same shape at every width. */
 #define HOUR_TIP_RATIO 0.5f
 #define HOUR_SWELL_RATIO (1.0f / 3.0f)
+
+/* The minute end mirrors the hour end: the taper reaches MINUTE_TIP_WIDTH, then
+   over MINUTE_RELEASE_RATIO * that width of arc the stroke closes to a point.
+   With a 1 px minute tip there is no fill left to close, and no release. */
+#define MINUTE_RELEASE_RATIO (1.0f / 3.0f)
 
 #if DRAW_ANTIALIASED_OUTLINE
 #define OUTLINE_WIDTH_COMPENSATION 1.0f
@@ -407,6 +415,13 @@ static int clamp_int(int value, int minimum, int maximum) {
 
 static float hour_swell_length(void) {
   return HOUR_SWELL_RATIO * HOUR_BODY_WIDTH;
+}
+
+static float minute_release_length(void) {
+  return MINUTE_TIP_WIDTH >
+         OUTLINE_WIDTH_COMPENSATION + VECTOR_EPSILON
+    ? MINUTE_RELEASE_RATIO * MINUTE_TIP_WIDTH
+    : 0.0f;
 }
 
 static int connector_segment_count(float maximum_radius) {
@@ -1113,49 +1128,6 @@ static void sample_hermite_section(
   }
 }
 
-static void fill_line_samples(
-    int first_index,
-    int last_index,
-    Vec2 first_point,
-    Vec2 last_point
-) {
-  const int segment_count =
-    last_index - first_index;
-
-  if (segment_count <= 0) {
-    s_centerline[first_index] =
-      first_point;
-    return;
-  }
-
-  const float inverse_segment_count =
-    1.0f / (float)segment_count;
-
-  for (
-      int index = first_index;
-      index <= last_index;
-      ++index
-  ) {
-    const float amount =
-      (float)(index - first_index) *
-      inverse_segment_count;
-
-    s_centerline[index] =
-      make_vec2(
-        interpolate_float(
-          first_point.x,
-          last_point.x,
-          amount
-        ),
-        interpolate_float(
-          first_point.y,
-          last_point.y,
-          amount
-        )
-      );
-  }
-}
-
 /*
  * The hour stem from its tip inward: samples about MINIMUM_SAMPLE_SPACING apart
  * across the swell, where the width changes fast, then one segment to the
@@ -1235,6 +1207,96 @@ static int fill_hour_stem_samples(
     hour_connector_point;
 
   return swell_segments + 1;
+}
+
+/*
+ * The minute stem from its connector point at `first_index` out to the tip:
+ * one segment to where the release starts, then samples about
+ * MINIMUM_SAMPLE_SPACING apart across the release.  Without a release the stem
+ * is one segment.  Returns the index of the tip.
+ */
+static int fill_minute_stem_samples(
+    int first_index,
+    Vec2 minute_connector_point,
+    Vec2 minute_point
+) {
+  s_centerline[first_index] =
+    minute_connector_point;
+
+  const float stem_length =
+    distance_between(
+      minute_connector_point,
+      minute_point
+    );
+
+  float release_length =
+    minute_release_length();
+
+  if (release_length > stem_length) {
+    release_length =
+      stem_length;
+  }
+
+  if (
+    release_length < VECTOR_EPSILON ||
+    stem_length < VECTOR_EPSILON
+  ) {
+    s_centerline[first_index + 1] =
+      minute_point;
+    return first_index + 1;
+  }
+
+  const int release_segments =
+    clamp_int(
+      ceiling_count(
+        release_length /
+        MINIMUM_SAMPLE_SPACING
+      ),
+      1,
+      MINUTE_RELEASE_SEGMENTS_MAX
+    );
+
+  int index =
+    first_index;
+
+  /* The release start, then each release sample, nearest the tip last. */
+  for (
+      int step = release_segments;
+      step >= 0;
+      --step
+  ) {
+    const float amount =
+      1.0f -
+      release_length *
+      (float)step /
+      (float)release_segments /
+      stem_length;
+
+    if (amount <= VECTOR_EPSILON) {
+      continue;
+    }
+
+    ++index;
+
+    s_centerline[index] =
+      make_vec2(
+        interpolate_float(
+          minute_connector_point.x,
+          minute_point.x,
+          amount
+        ),
+        interpolate_float(
+          minute_connector_point.y,
+          minute_point.y,
+          amount
+        )
+      );
+  }
+
+  s_centerline[index] =
+    minute_point;
+
+  return index;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1335,9 +1397,6 @@ static CenterlineResult build_centerline(
     connector_first_index +
     connector_segments;
 
-  /* The minute stem is one straight segment. */
-  s_centerline_point_count =
-    (uint8_t)(connector_last_index + 2);
 
   const float hour_span =
     distance_between(
@@ -1411,12 +1470,14 @@ static CenterlineResult build_centerline(
     &minute_derivative
   );
 
-  fill_line_samples(
-    connector_last_index,
-    connector_last_index + 1,
-    minute_connector_point,
-    minute_point
-  );
+  s_centerline_point_count =
+    (uint8_t)(
+      fill_minute_stem_samples(
+        connector_last_index,
+        minute_connector_point,
+        minute_point
+      ) + 1
+    );
 
   sample_hermite_section(
     connector_first_index,
@@ -1472,7 +1533,12 @@ static void update_cumulative_lengths(void) {
  * HOUR_SWELL_RATIO * body of arc the width swells to HOUR_BODY_WIDTH, then
  * falls to MINUTE_TIP_WIDTH as the square of the arc still to go:
  *
- *   w = tip + (body - tip) (1 - u)^2,   u = 0 where the swell ends, 1 at the tip
+ *   w = tip + (body - tip) (1 - u)^2,   u = 0 where the swell ends, 1 where
+ *                                       the release starts
+ *
+ * Over the release, the last MINUTE_RELEASE_RATIO * tip of arc, the width
+ * closes from MINUTE_TIP_WIDTH to a point (the width at which the fill
+ * vanishes), the hour swell mirrored.  A 1 px minute tip has no release.
  *
  * There is no width set at the pivot and no special case near hand overlap.
  * The pivot sits at a near-fixed fraction of the arc for given hand
@@ -1507,8 +1573,31 @@ static float calculate_stroke_width(
     );
   }
 
-  const float taper_length =
+  float release_start =
     total_length -
+    minute_release_length();
+
+  if (release_start < swell_end) {
+    release_start =
+      swell_end;
+  }
+
+  if (
+    arc_length > release_start &&
+    total_length - release_start > VECTOR_EPSILON
+  ) {
+    return interpolate_float(
+      MINUTE_TIP_WIDTH,
+      OUTLINE_WIDTH_COMPENSATION,
+      smooth_unit(
+        (arc_length - release_start) /
+        (total_length - release_start)
+      )
+    );
+  }
+
+  const float taper_length =
+    release_start -
     swell_end;
 
   const float remaining =
