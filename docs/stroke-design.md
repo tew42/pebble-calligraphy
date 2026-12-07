@@ -23,7 +23,7 @@ each study well enough to rebuild it on the harness.
 | Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
 | Width | hour tip 1/2 of the body (stroke weight, 6 px on emery and 8 on gabbro by default), swelling to the body over 1/3 of the body's width of arc (2 px), then `w = t + (body - t)(1 - u)^2` to the minute tip t (1 px by default); a wider minute tip ends in a short release to a point (5.7) |
 | Sampling | the swell (and any minute release) at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
-| Settings | stroke weight, minute tip and both hand lengths, set from a Clay page on the phone (section 8) |
+| Settings | each hand's length and width (the hour hand's sets the stroke weight, the minute hand's is its tip), set from a Clay page on the phone (section 8) |
 | Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half; outline vertices halfway between pixels round toward the centerline |
 
 `C` is the watch centre; `u_h`, `u_m` are the unit radials to the inner stem
@@ -411,20 +411,27 @@ at the polygon array, so nothing is allocated.
   line formatting: `main.c` went from 2641 lines to 734. Everything except the
   solver and pivot rewrite draws identically over all 720 minutes at the
   defaults, wider minute tips and the settings corners on both watches. The
-  debug time controls stay, behind the CMake option `CALLIGRAPHY_DEBUG_TIME`,
-  which refuses to build a watchface.
+  debug time controls stay, compiled only when `CALLIGRAPHY_DEBUG_TIME` is
+  uncommented at the top of `main.c`, after switching the project to a
+  watchapp (watchfaces get no buttons). The build has no way to tell a
+  watchface from a watchapp, so this is a convention, not a check.
 
 ## 8. Settings
 
 **In `main.c`**, set from a Clay page on the phone (`src/pkjs`), kept on the
-watch, and pulled into range on arrival:
+watch, and pulled into range on arrival. The page groups them by hand, minute
+hand first, since the hour hand's length is a share of it; every setting is a
+slider:
 
-| setting | emery | gabbro | step |
-| --- | --- | --- | --- |
-| stroke weight (hour body) | 5-15 px, default 6 | 6-20 px, default 8 | 1 px |
-| minute tip | from 1 px, default 1; upper limit open | same | 0.5 px |
-| minute hand length | 80-95% of the face radius, default 90% | same | 1% |
-| hour hand length | 60-80% of the minute hand, default 67% | same | 1% |
+| page | setting | emery | gabbro | step |
+| --- | --- | --- | --- | --- |
+| Minute hand: Length (%) | share of the face radius | 80-95, default 90 | same | 1 |
+| Minute hand: Tip width (px) | the minute tip | 1-5, default 1 | 1-6, default 1 | 0.5 |
+| Hour hand: Length (%) | share of the minute hand | 60-80, default 67 | same | 1 |
+| Hour hand: Width (px) | the stroke weight (the hour body) | 5-15, default 6 | 6-20, default 8 | 1 |
+
+The tip slider's half pixels reach the watch as tenths of a pixel, which is how
+Clay sends a fractional step and how the watch stores the tip.
 
 Stem lengths stay fixed and are not exposed; their value is to be revisited.
 
@@ -456,9 +463,10 @@ and the phone app's source:
 - **The drawing code** (fill, outline, lines, trigonometry) is the same as the
   copy in `tools/preview/vendor/pebbleos`, apart from two type widenings this
   watchface never reaches.
-- **The build** is CMake (`CMakeLists.txt`), the SDK's build system; waf,
-  which it deprecated, is gone. CMake builds apps as strict C99, which
-  `main.c` compiles cleanly.
+- **The build** is CloudPebble's, which supplies its own build script, so the
+  repository carries none. The SDK there (4.44) compiles apps as C99 with
+  `-Wall -Wextra -Werror`, and `main.c` builds clean for both watches;
+  `PBL_PLATFORM_GABBRO` is defined for gabbro.
 
 - **Hand lengths.** Convention (Esslinger's clock-hand guide; Quill & Pad on the
   Rolex Explorer I 36 mm): the minute hand reaches the minute track, the hour

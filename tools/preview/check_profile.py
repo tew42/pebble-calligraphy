@@ -52,7 +52,7 @@ TOLERANCE_PX = 1e-4
 #: float64, so there the C's own rounding is taken, and counted.
 TIE_EDGE_MARGIN = 1e-5
 
-NAMES = ("MINUTE_TIP_HALF_PX_DEFAULT", "HOUR_TIP_RATIO",
+NAMES = ("MINUTE_TIP_TENTHS_DEFAULT", "HOUR_TIP_RATIO",
          "HOUR_SWELL_RATIO", "MINUTE_RELEASE_RATIO",
          "OUTLINE_WIDTH_COMPENSATION", "VECTOR_EPSILON",
          "EDGE_TOLERANCE", "MINIMUM_SAMPLE_SPACING",
@@ -98,7 +98,7 @@ def for_board(k, board):
     and the minute tip in pixels."""
     k = dict(k)
     k["HOUR_BODY_WIDTH"] = k["STROKE_WEIGHT_DEFAULT_" + board.upper()]
-    k["MINUTE_TIP_WIDTH"] = 0.5 * k["MINUTE_TIP_HALF_PX_DEFAULT"]
+    k["MINUTE_TIP_WIDTH"] = k["MINUTE_TIP_TENTHS_DEFAULT"] / 10.0
     return k
 
 
@@ -210,21 +210,21 @@ def main() -> int:
     print("main.c's stroke against the design")
     results = [check_board(board, for_board(k, board))
                for board in ("emery", "gabbro")]
-    for half_px in (6, 10):
-        varied = for_board(dict(k, MINUTE_TIP_HALF_PX_DEFAULT=half_px), "emery")
+    for tenths in (30, 50):
+        varied = for_board(dict(k, MINUTE_TIP_TENTHS_DEFAULT=tenths), "emery")
         results.append(check_board("emery", varied,
-                                   {"MINUTE_TIP_HALF_PX_DEFAULT": str(half_px)}))
-    for board, weight, half_px, minute, hour in (
-            ("emery", 15, 10, 95, 80), ("emery", 5, 2, 80, 60),
-            ("gabbro", 20, 12, 95, 80), ("gabbro", 6, 2, 80, 60)):
+                                   {"MINUTE_TIP_TENTHS_DEFAULT": str(tenths)}))
+    for board, weight, tenths, minute, hour in (
+            ("emery", 15, 50, 95, 80), ("emery", 5, 10, 80, 60),
+            ("gabbro", 20, 60, 95, 80), ("gabbro", 6, 10, 80, 60)):
         varied = for_board(dict(k, **{"STROKE_WEIGHT_DEFAULT_" + board.upper(): weight,
-                                      "MINUTE_TIP_HALF_PX_DEFAULT": half_px}),
+                                      "MINUTE_TIP_TENTHS_DEFAULT": tenths}),
                            board)
         print(f"  (corner: weight {weight}, minute hand {minute}%, "
               f"hour hand {hour}% of it)")
         results.append(check_board(board, varied, {
             "STROKE_WEIGHT_DEFAULT": str(weight),
-            "MINUTE_TIP_HALF_PX_DEFAULT": str(half_px),
+            "MINUTE_TIP_TENTHS_DEFAULT": str(tenths),
             "MINUTE_LENGTH_PERCENT_DEFAULT": str(minute),
             "HOUR_LENGTH_PERCENT_DEFAULT": str(hour)}))
     ok = all(results)
