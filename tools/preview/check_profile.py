@@ -3,7 +3,7 @@
 
     python3 tools/preview/check_profile.py
 
-The width along the stroke is specified in docs/pivot-design.md: a short swell
+The width along the stroke is specified in docs/stroke-design.md: a short swell
 at the hour tip from HOUR_TIP_WIDTH to HOUR_BODY_WIDTH over the first
 HOUR_SWELL_POSITION of the hour side, then
 

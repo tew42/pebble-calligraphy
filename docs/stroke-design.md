@@ -1,0 +1,522 @@
+# Calligraphy stroke: design record
+
+The Calligraphy watchface draws the hour and minute hands as one continuous
+pen stroke: a straight hour stem, a curved connector through the middle of the
+face, and a straight minute stem. This record covers how that stroke is
+shaped (the connector and the pivot that controls it, the width along the
+stroke) and how it is drawn. For each topic it gives what was considered, how
+it was studied, and what was decided.
+
+It lives on the `tools` branch next to the harness that produced it
+(`tools/preview`). The study scripts have been retired; Appendix A specifies
+each study well enough to rebuild it on the harness, and Appendix B keeps the
+connector-family tables.
+
+## 1. Current design
+
+**In `main.c` (branch `main`):**
+
+| part | design |
+| --- | --- |
+| Hands | hour 0.60 R, minute 0.90 R (R = half the shorter screen side, 100 px on emery) |
+| Stems | straight radial runs: the outer 25% of the hour hand, 40% of the minute hand |
+| Connector | two minimum-bending cubic Hermite pieces joined at a pivot P |
+| Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
+| Width | 3 px hour tip swelling to the 6 px body over the first 5% of the hour side, then `w = 1 + 5 (1 - u)^2` to the 1 px minute tip |
+| Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half |
+
+`C` is the watch centre; `u_h`, `u_m` are the unit radials to the inner stem
+ends; `r_h = 0.45 R` and `r_m = 0.54 R` are their radii; `d` is the angle
+between the hands; `u` runs along the arc from the end of the swell (0) to the
+minute tip (1).
+
+**Decided, not yet in `main.c`:** hour tip width 1/2 of the body and swell
+length 1/3 of the body (section 5.6), to land together with denser sampling
+at the hour tip (section 6); settings ranges for the hand lengths (section 8).
+
+**Open:** section 9.
+
+## 2. How things were studied
+
+- **The clock.** Unless stated, every measurement covers all 720 minutes of the
+  12-hour cycle. The hour hand is at 30h + 0.5m degrees and the minute hand at
+  6m, so `d` moves in 0.5-degree steps. Near overlap, specific minutes give
+  specific separations: 12:00 is 0, 02:11 and 09:49 are 0.5, 07:38 is 1.0, and
+  so on.
+- **Stem configurations.** Connector studies were repeated on six stem
+  geometries, given as stem-end radii in units of R: current 0.45 / 0.54,
+  symmetric 0.50 / 0.50, swapped 0.54 / 0.45, strong-asym 0.30 / 0.70, short
+  0.25 / 0.30, long 0.56 / 0.75.
+- **Centerline studies** (section 4) used a Python port of `build_centerline`
+  with the pivot rule or the connector swappable.
+- **Stroke studies** (sections 5 to 7) compiled the geometry half of `main.c`
+  itself, with `#define` overrides or text patches, and drew it with **the
+  firmware's own rasterizer**, vendored from PebbleOS. That renderer reproduces
+  five of the firmware's `gpath` test images and ten emulator captures
+  (separations 0 to 180 degrees) with 0 differing pixels. Width profiles not yet
+  in `main.c` were built in Python on `main.c`'s own centerline and drawn
+  through the same passes; given the C's widths, that path is pixel-identical
+  to the C.
+- **Pricing a change.** Differing pixels over the clock, split into ink
+  appearing, ink vanishing, one grey level and two or more. A bare total hides
+  whether a change is a shape change or rounding noise.
+
+## 3. How the watch draws, and what that bounds
+
+These properties of the firmware rasterizer were read from its source and
+confirmed on its test images. They bound every width decision.
+
+- **The fill does not antialias in effect.** The antialiased fill erodes each
+  span by a pixel at both ends and writes the partial coverage one pixel
+  inside the edge. For a near-vertical or exactly 45-degree band it is
+  byte-identical to the plain fill. The visible soft edge comes from the 1 px
+  outline pass, which is itself drawn hard at horizontal, vertical and 45
+  degrees.
+- **The fill is the stroke width minus 1 px** (`OUTLINE_WIDTH_COMPENSATION`),
+  and the outline restores the eroded pixel. Where the width falls to about
+  2 px the fill gives out and the stroke is drawn by the outline and core
+  alone: at 10:10 the fill covers 56% of the arc from the swell to the minute
+  tip.
+- **Four grey levels** (0, 1/3, 2/3, 1), not 256.
+- **Filled paths take integer vertices only.** The one rounding in the drawing
+  is on the polygon vertices (0.38 px mean, 0.71 px max), and the outline
+  traces the same integers. Of 49 samples only about ten distinct drawn widths
+  survive, so **two profiles within about 0.3 px of each other are the same
+  drawing.**
+- **Self-overlap.** Per scanline the fill pairs the j-th upward crossing with
+  the j-th downward one rather than computing a true nonzero union. Where the
+  stroke overlaps itself near hand overlap, the only non-white pixels where
+  both strands call for ink are 37 px over 9 minutes, all on the shared
+  antialiased edge, and drawing the two halves as separate paths changes 3 of
+  them. No defect.
+
+## 4. The connector and its pivot
+
+### 4.1 The geometry, and the requirement
+
+Both stems are radial and the connector joins them tangentially, so both
+tangent lines pass through the watch centre. **The connector is always a
+rounding of the corner `(A, C, B)`**: apex at the centre, legs ending at the
+inner stem ends A and B, tangent turning by exactly 180 - d degrees. The only
+freedom is how that turn is distributed. Everything below rests on this.
+
+The requirement changed once.
+
+- **First study (September).** The stroke was to pass through the watch
+  centre at every minute. Measured by the centerline's closest approach to the
+  centre.
+- **All later work.** The pivot moves off the centre as the hands open: on it at
+  overlap (at most 2 px off), clearly off it at quadrature. In addition: `|k|`
+  rises to a single peak at the pivot through the working range (no "W" that
+  flattens around the pivot); no swerve to the wrong side of the chord; no
+  tuned constants; and the rule follows the stems if they change. The degenerate
+  ends (d below about 5 or above about 175 degrees) are exempt from the
+  single-peak test.
+
+### 4.2 The rule that was there
+
+    s = 0.15 R shape(|sin d|) sqrt(cos(d/2)),   shape(x) = 1.5x / (1 + 0.5x)
+
+Four tuned choices (0.15, 0.5, `|sin d|`, the `sqrt(cos)` factor), two of them
+overlapping bumps that multiply into a 13.1 px peak at d = 75. Anchored to the
+face radius, so the peak is 13.1 px whatever the stems do: on short stems the
+pivot goes past the single-peak limit (99% dip; 22% on strong-asym). Its depth
+is nonetheless the curve later derived, within 1-4% out to d = 105.
+
+### 4.3 What was considered
+
+| family | members | verdict |
+| --- | --- | --- |
+| Through the centre (September; A0) | old rule's guide point moved to the centre, also with equal stems; rational conic on (A, C, B) with weight tan or tan^2 of half the turn; cubic with both handles at the centre (lambda 1) or overshooting it (4/3); swing about the centre with the turn spread over a window (fixed 12 px, set for a 5 px fold radius, or 0.40 R d/180), or no window (a hard corner); swing with one extra revolution; stems shortened with d and a biarc between; controls: circular biarc, Euler spiral | Guide point at the centre, overshooting cubic, swings and loop reach the centre at every minute (at most 0.2 px). The conics miss by up to 17.4 / 18.9 px (at d = 90 / 110), the plain cubic by 12.4 px at overlap, the shrinking corner by 10.4 px (d = 85), the smooth controls by 43-45 px at overlap. The study favored the guide point at the centre. Superseded by the changed requirement: pinned to the centre, the later measures give the tightest corners of any candidate (7.7 px radius at d >= 90), visibly pinched |
+| Placed pivot, round 1 (A1) | C0 the old rule; depth = openness sin^2(d/2) times the triangle ceiling, at four tilts (C1 bisector, C7 chord midpoint, C8 hand-length weighted, C9 perpendicular foot); C2 stem separation; C3 a fraction of the centre-to-chord distance; C4 openness^0.5 and ^2; C5 always on the centre; C6 a bow across the hands' axis | Any pivot inside the triangle (A, C, B) avoids swerve; C6 is outside it and swerves 1.9 px. C1, C2, C4^0.5 and C7-C9 flatten into a "W" at mid separations (dip 92-100% at 10:10). Tilt is free once the depth is inside the limit (0% dip for tilts 0.30 to 0.70) |
+| Placed pivot, round 2 (A1) | D1 = arc-apex ceiling x sin(d/2); D2, D3 the same with softer factors; DC the ceiling itself; C3, and C3o = C3 x sin(d/2) | D1, D2, D3, C3 and C3o are single-peaked in every stem configuration; DC flattens 95% |
+| Prescribed curvature (A2, A3, A4) | F1 Beta-shaped k over the whole connector; humps between straight radial runs: F2 trapezoid, F3 raised cosine, F4 constant (line-arc-line); F5 / F6 cosine-tapered plateau, F6 taking the smoothest taper that reaches D1's depth; A1 skewed hump | k never changes sign (below). F6 is the best of them |
+| Not built | clothoid pair (F2 without the plateau); biarc (k jumps three times); spiral Hermite (cannot have k = 0 at both ends); k made asymmetric from the hand lengths (conflicts with any closed form) | nothing measured left for them to fix |
+
+### 4.4 Findings that decided it
+
+- **The binding ceiling is the constant-curvature apex.** The circle tangent
+  to a stem's radial at its inner end, centred on the bisector, crosses the
+  bisector at `r cos(d/2) / (1 + sin(d/2))`, and the shorter stem governs. This
+  tracks the bisected single-peak limit within 1-3% at every separation, and a
+  rule's depth over it predicts the "W": every passing rule stays at or below
+  1.00, every failing one reaches 1.51 or more. The triangle bound used in round
+  1 is about 1.8 times too loose.
+- **D1 spends that ceiling by `sin(d/2)`.** No constants, homogeneous in the
+  stem radii, exactly on the centre at overlap, inside the triangle, and within
+  1-4% of the old rule's depth out to d = 105, so it does not change the look.
+- **The cubic connector's one visible defect is a reverse bend.** Under D1, k
+  changes sign somewhere along the connector at 36% of positions: worst reverse
+  turn 1.91 degrees on current stems, 6.03 on strong-asym; worst gap to a
+  monotone-curvature curve at the same depth 1.14 px, near d = 50. Curvature
+  steps are invisible by comparison: D1's step at the stem junction moves the
+  curve 0.003 px over one pixel of arc, F4's jump 0.016 px.
+- **Prescribed curvature removes it.** F1-F4 never change sign at any position
+  in any stem configuration (reverse turn 0.00), and the humps meet the stems
+  with exactly zero k. F4 is the arc-apex fillet itself, and driving it to D1's
+  depth gives the tangent length `min(r_h, r_m) sin(d/2)`: D1 is in effect a
+  cubic approximation to a line-arc-line fillet.
+- **Depth and smoothness are one axis.** Smoother humps reach less depth (F3
+  runs out of stem past d = 83). F6's taper is a universal function of d alone
+  (the stems cancel); it is a pure raised cosine out to d = 82, and matches D1's
+  depth everywhere with zero reverse turn. More depth than D1 is barely
+  available: at most 1/sin(d/2) times D1, which is 1.0 at opposition, and past
+  1.15x no single-signed profile reaches it at wide separations.
+- **The overlap spec fixes `sin(d/2)` to the first power.** With
+  `sin(d/2)^p`, the pivot one minute after overlap is 2.0 px off the centre at
+  p = 1, 4.2 at 0.75 and 9.0 at 0.5.
+- **Skewing the hump (A1)** turns a longer stem's surplus into depth reach and
+  gains nothing when the stems are equal (0.73 px less shortfall than F3 on
+  current stems, 2.0 on strong-asym); F6 reaches the depth everywhere without
+  it.
+
+### 4.5 Decision
+
+- **D1 shipped**, replacing the old rule and its four constants. Depth against
+  the old rule on the shipped stems:
+
+  | d | 27.5 | 66 | 88 | 121 | 154 |
+  | --- | --- | --- | --- | --- | --- |
+  | D1 | 8.39 | 13.31 | 13.27 | 10.31 | 5.00 |
+  | old rule | 8.32 | 12.92 | 12.72 | 9.47 | 3.84 |
+
+  Written as `cos / (1 + sin)`, so it needs only square roots and has no 0/0 at
+  opposition. `check_c_pivot.py` holds the C to the formula (worst 2.2e-4 px
+  over the clock in six stem configurations).
+- **The minimum-bending solve and Hermite pieces were kept.** F6 is the
+  replacement if the reverse bend is ever judged worth removing; it would also
+  be cheaper than the two 4x4 solves.
+- **Stem-ratio budget**, for keeping D1 if stems become settings:
+  `3/5 <= r_m / r_h <= 5/3`. The reverse turn depends only on
+  `|log(r_m / r_h)|` and is scale-invariant in degrees; at either end of the
+  range it is 3.54 degrees at d = 55. Shipped: ratio 1.20, 1.91 degrees. The
+  pixel cost grows with stem length (0.30 px at ratio 1.20 with the largest
+  stems that fit). The budget applies to the inner radii, `r = L (1 - stem)`,
+  not to the stem fractions.
+
+## 5. The width along the stroke
+
+### 5.1 What it was
+
+Hour tip 3 px, swelling to a 6 px body over 5% of the hour side; a smoothstep
+down to `MIDDLE_WIDTH` 3 px at the pivot; a smoothstep to the 1 px minute tip.
+Two modifiers: a near-overlap **waist term** thinning the pivot toward 1 px as
+the hands close (active below d = 3.8), and a **pressure** multiplier
+`1 + 0.20 * 4p(1-p)(p_pivot - p)`.
+
+### 5.2 One curve, not four mechanisms
+
+The two smoothsteps, the waist and the pressure are all perturbations of one
+function: the width from the end of the hour swell to the minute tip.
+Everything in this section was studied as that curve (A7).
+
+### 5.3 What was considered
+
+| question | studied | result | decision |
+| --- | --- | --- | --- |
+| Pressure multiplier | 0, 0.20, 1.0, 2.0, and 2.0 centred on the pivot | At 0.20 it moves widths by at most 0.13 px: about 20 px a frame of balanced edge noise. Amplified, it only thickens the whole stroke. A heavier-before, lighter-after multiplier on a profile that already falls from heavy to light just steepens the fall; the taper's exponent is the same control | **deleted** |
+| Waist term (thinning near overlap) | as shipped; deleted; retuned to act out to d = 26; a curvature rule `w <= 2R`, plain and spread over +-4 px; band and floor variants | Its purpose is to stop the pivot reading as a broad blob, which is the width at the pivot, so it belongs to the profile. Under the quadratic the pivot is about 2.9 px; removing the term changes 13 minutes (all within 3 degrees of overlap), ink only added | **deleted** |
+| Easing of the two smoothsteps | linear, smoothstep, smootherstep, half-cosine | any easing between widths 3 px apart moves the width at most about 0.3 px: indistinguishable | not a lever |
+| Holding the body, then tapering | body held to 40% or 70% of the hour side | 1.2 / 2.1 px departures; reads as a held bar | not pursued |
+| Value and place of the pivot width | two smoothsteps through 2, 2.5, 3, 4 px; 3 px at the arc's midpoint or one third | the pivot sits at 0.37-0.39 of the profile's arc on every minute, so a control value need not know where the pivot is (one third is within 0.40 px) | led to the next row |
+| Shapes with no control value | one smoothstep; hold 10 / 20 / 30 px then smoothstep; linear; powers 0.5, 2, 3; quarter ellipse | one smoothstep puts 4.33-4.45 px at the pivot, linear 4.06-4.15 (both heavy); power 2 puts 2.87-2.98 and stays within 0.65 px of the old profile everywhere | **quadratic chosen**, `MIDDLE_WIDTH` removed |
+| Exponent | p = 1.5, 2, 2.5, 3 | each half step moves the pivot about 0.5 px, ink in one direction only; the fill covers 66 / 56 / 49 / 43% of the arc at 10:10 | **p = 2** |
+| Asymmetry along the length | skew `(1 - u^a)^2`, a = 0.5, 1.5, 2; different falls either side of the pivot; a 1-2 px bulge or 1.5 px pinch at the pivot | the skew changes character rather than tuning it (1.7 to 4.7 px at the pivot); the split falls depart at most 0.6 px; 1 px features sit at the visibility floor (about 21 px a frame) | rejected: a parameter with nothing to show |
+| Asymmetry about the centerline | width shared unevenly between the edges: more on the outside of the bend; a constant spine on one side; the heavier edge facing a fixed screen direction | Uneven sharing is, to first order, a centred stroke on a shifted centerline. Outside-of-bend is a weaker pivot pull (at k = 0.5: 25% of D1's pull at d = 5, 5% at 30, under 2% from 90 up). Spine and screen move the radial stems off the centre, up to 2.5 px on the hour body, which reads as a misaligned hand | rejected; placing the turn stays the pull's job |
+| Nib model | `w = W abs(sin(theta - theta_nib))` | the minute hand would pass the nib's null twice an hour and nearly vanish | rejected |
+
+### 5.4 Robustness of the quadratic
+
+Re-run with `main.c` compiled at other settings (each first checked
+pixel-identical to the C), tip = body / 2:
+
+| hands (of R), body | pivot's place in the arc | quadratic at the pivot | old pivot value |
+| --- | --- | --- | --- |
+| 0.60 / 0.90, 6 px (shipped) | 0.371-0.388 | 2.87-2.98 | 3 |
+| 0.50 / 0.90, 6 px | 0.323-0.345 | 3.14-3.29 | 3 |
+| 0.70 / 0.90, 6 px | 0.414-0.425 | 2.65-2.71 | 3 |
+| 0.60 / 0.75, 6 px | 0.423-0.432 | 2.61-2.67 | 3 |
+| 0.50 / 0.75, 6 px | 0.371-0.388 | 2.87-2.98 | 3 |
+| 0.55 / 0.95, 6 px | 0.334-0.355 | 3.08-3.22 | 3 |
+| 0.60 / 0.90, 4 px | 0.375-0.392 | 2.11-2.17 | 2 |
+| 0.60 / 0.90, 8 px | 0.367-0.384 | 3.66-3.81 | 4 |
+| 0.60 / 0.90, 10 px | 0.363-0.379 | 4.47-4.66 | 5 |
+| 0.60 / 0.90, 12 px | 0.358-0.375 | 5.30-5.53 | 6 |
+
+The pivot's place depends on the hands' proportion, not their size. With
+thickness the quadratic falls further below half the body (the minute tip stays
+1 px), every change against the old value being ink removed: the direction
+the waist term was meant to push.
+
+### 5.5 The fold at the pivot
+
+Where half the fill exceeds the turning radius, the inner edge loops back on
+itself at the pivot: on 111 minutes at the 6 px body (out to d = 27.5) and 157
+at 12 px (out to 39). At both widths there are **no holes** (no black pixel 1 px
+or more inside the ink). At 12 px, between about 10 and 25 degrees, the notch
+inside the turn fills solid and the pivot reads as a wedge rather than a V; if
+that is unwanted at larger widths, the remedy is the pull or the connector, not
+the width. The centerline is sharpest at d = 5-11 (radius 0.14-0.16 px), not at
+exact overlap, where the fold is a clean reversal.
+
+### 5.6 The hour tip
+
+The tip width is t x body and the swell length q x body, so each choice is one
+shape at every size: each edge rises at a slope of `(1 - t) / (2q)`.
+
+- **Swell length.** 5% of the hour side drifted between 2.51 and 3.00 px with
+  the time. Ratios q from 0 to 1 were drawn at bodies 4-12 px: at 4-6 px
+  everything from 1/4 to 2/3 differs by under a pixel; from 8 px up, 1/4 gives a
+  blunt end, 5/12-1/2 a rounded nose, 2/3 and above a bullet. **Chosen: 1/3 of
+  the body.**
+- **Tip width.** t = 1/4, 1/3, 1/2, 2/3, 3/4 (edges at 48, 45, 37, 27, 21
+  degrees with q = 1/3). **Chosen: 1/2**; it reads most natural and squares its
+  corner least (below). A tip of 1 px or less has no fill at all.
+- **Square corners at small bodies.** At a 4 px body the tip fits in about 3 x 3
+  pixels and every vertex rounds onto the lattice, so the corner comes out
+  either chamfered or as a hard horizontal run meeting a hard vertical one,
+  depending on the rounding minute by minute. Share of minutes with a square
+  corner (hands more than 15 degrees apart):
+
+  | tip rule | 4 px | 6 px | 8 px |
+  | --- | --- | --- | --- |
+  | 1/4, 1/3, 2/3, 3/4 | 32-37% | 14-31% | 7-22% |
+  | **1/2** | 37.5% | **9.9%** | **7.3%** |
+  | floors `max(3, b/2)`, `min(b/2, b - 3)` | 32-33% | 9.9% | 7.3% |
+
+  No floor helps at 4 px; it only moves which minutes. A minimum body of 5-6 px
+  would, or rounding the cap so its corners always chamfer (not measured).
+
+## 6. Sampling
+
+49 samples: 8 segments on the hour stem, 30 on the connector, 10 on the
+minute stem.
+
+- **The connector is not under-sampled.** Chord error at 30 segments is
+  0.024-0.055 px, under the 0.38 px vertex rounding; at 200 segments the curve
+  is unchanged and only the rounding re-rolls (about 185 px move). Samples are
+  uniform in the Hermite parameter, which bunches them where the curvature is
+  highest; arc-length spacing would be 7.6 times worse (sagitta 0.884 against
+  0.116 px).
+- **The hour swell is under-sampled.** One or two hour-stem samples fall inside
+  the 2.5-3 px swell, so the 3 to 6 px rise is drawn as a single step. Samples
+  should be dense at the hour tip, where the quadratic is also steepest. Denser
+  is not always better: at 0.17 px spacing neighbouring vertices round onto the
+  same pixels and the outline draws stray spurs (0.33 px spacing was used for
+  the tip studies). To be done with the swell and tip change.
+- **The polygon tangent** (bisector of the adjacent chords) against a
+  near-exact tangent: 9 pixels changed over five positions at shipped widths,
+  35 at triple widths. Kept.
+
+## 7. Cost and code structure
+
+Per rebuild (once a minute; `check_c_build.py`): **202 square roots, 606
+divisions inside them**; all storage static (about 1.2 KB), no allocation, one
+`gpath` for the app's life, minute ticks only, geometry cached on the time.
+
+- `square_root_float`'s three Newton steps reach float precision (8.9e-8
+  relative); two would be 13 times too coarse, four gain nothing.
+- About 96 square roots could be saved by caching segment directions for the
+  polygon tangents (bit-identical output). Not done: it would make the tangent
+  function valid only after the arc-length pass, against the file's convention
+  of self-contained functions. One of that function's guards is load-bearing:
+  the incoming and outgoing directions cancel exactly once a cycle, at 12:00 on
+  the pivot sample.
+
+## 8. Settings ranges (for when they become settings)
+
+- **Hand lengths.** Convention (Esslinger's clock-hand guide; Quill & Pad on the
+  Rolex Explorer I 36 mm): the minute hand reaches the minute track, the hour
+  hand stops short of the hour markers. Aftermarket wristwatch hand sets give
+  hour / minute of 0.67, 0.68 and 0.78, with minute hands 0.81-0.88 of a 28.5 mm
+  dial's radius. No authoritative ratio and no legibility study was found.
+  **Chosen:** minute 0.80-0.95 of the face radius (default 0.90); hour 0.60-0.80
+  of the minute hand (default 2/3). The hour hand is set as a fraction of the
+  minute hand because the look at the pivot depends on that proportion (5.4)
+  and the stem budget limits it (0.48-1.33 with today's stems). Defaults equal
+  today's 0.60 and 0.90 of R.
+- **Widths.** Up to 2x is anticipated. The quadratic, the 1/3 swell and the 1/2
+  tip all scale with the body; bodies under 5-6 px often square the tip's
+  corner (5.6).
+- **Stems.** `3/5 <= r_m / r_h <= 5/3` (4.5).
+
+## 9. Open
+
+- Land the 1/3 swell, the 1/2 tip and dense hour-tip sampling in `main.c`
+  (`check_profile.py` changes with it).
+- Hand-length, width and stem settings with the ranges in section 8, and a
+  settings page.
+- Emery to gabbro (260 x 260, round): the hands scale with the face but the
+  widths are fixed pixels, so the stroke reads about 23% thinner relative to
+  the hands unless the widths scale too.
+- Whether the solid wedge at the pivot at 12 px bodies is wanted (5.5).
+- An emulator regression fixture: the ten captures need re-uploading.
+- The current `main.c` has not yet been built with the Pebble SDK or run in the
+  emulator.
+
+## Appendix A. Study specifications
+
+Enough to rebuild each study on the harness: `extract.build` compiles `main.c`
+with `#define` overrides or text patches, `raster.gather` draws it with the
+firmware rasterizer, and `polygon.py` with `raster.render_polygons` draws a width
+profile built in Python. Face, clock and stem configurations as in section 2.
+
+**A0. Through the centre (September).** Branch
+`claude/pebble-watchface-pivot-design-n09sew`, `design/pivot_study.py`. A
+Python port of the then-shipped construction (guide point, 4x4 bending solve,
+two-piece Hermite) and the alternatives in 4.3's first row. The swing is
+`P(u) = u ray(psi(u))`, a signed radius `u` running from the hour tip through 0
+to minus the minute length, with the turn spread by a smoothstep over
+`abs(u) < h`. Measure: closest approach of the centerline to the centre over the
+clock and at 12:00, 12:01, 12:05, 12:10, 12:15, 12:20, 12:25, 06:00. The
+then-shipped rule peaked at 13.1 px (d = 74.5) and was more than 10 px off the
+centre on 324 of 720 minutes. That branch's candidate codes (C0, C1, D1 and so
+on) are unrelated to the ones used here.
+
+**A1. Placed-pivot rules, rounds 1-2.** The Python port with the pivot rule
+swappable, each connector half sampled at 96 points. Per position: swerve past
+the chord (gate 0.05 px); sign changes of k above 2% of the peak; dip of `|k|`
+between its flanking peaks as a fraction of the shallower (gate 0.02; peak
+`|k|` under 1e-3 or a bow under 0.5 px counts as straight); whether the peak is
+at the pivot; minimum radius; depth; inside the triangle; solver fallbacks;
+headroom = depth / arc-apex ceiling (where the ceiling exceeds 2 px). Tightness
+measures skip d within 20 degrees of overlap. The single-peak limit was bisected
+out of the solver at 5-degree steps.
+
+**A2. Prescribed curvature, round 3.** F1: `k = (Omega / L) t^m (1-t)^n`
+normalized, with Omega = 180 - d, the peak position from the chord direction,
+L from its length, m + n from the depth (integrated with a fine sub-grid over
++-8 sigma of the peak). F2-F5: a symmetric hump between straight radial runs
+ending a distance `e` from the centre, depth
+`s = e [cos(d/2) - 2 sin(d/2) sigma / g]` with g and sigma the chord and sagitta
+of the unit hump. F6: the taper chosen as the smoothest that reaches D1's depth.
+A1: tangent lengths `min(r_h, e)`, `min(r_m, e)`, hump skewed to join them.
+
+**A3. Construction and curvature sheets.** The constructions at 12:00, 01:05,
+12:07, 12:12, 03:00, 10:10, 03:49, zooms at 12:01-12:08; signed k against arc
+length, 400 samples.
+
+**A4. Connector families (Appendix B).** C0, C1, D1, F1, and F2-F4 at D1's
+depth, over the clock in six stem configurations: worst reverse turn, k at the
+junctions as a fraction of the peak, share of positions where k changes sign,
+depth at overlap and at quadrature. F1 sampled rather than swept.
+
+**A5. D1's worst case and the stem budget.** For `r_m / r_h` from 1.00 to 2.50,
+the worst position over the clock at moderate stems and at the largest that fit
+(hands 0.60 / 0.90 R, stems ending no further than 95% up the hand), 120
+curvature samples, with F6 at the same depth for the pixel gap; a grid over
+(r_h, r_m) for swerve, dip and reverse turn.
+
+**A6. Width workshop.** One change per run via overrides or patches, drawn by
+the firmware rasterizer and priced in pixels at 12:00-12:05, 12:07, 12:12, 03:00
+and 10:10: waist term (as shipped, deleted, retuned); `PRESSURE_VARIATION` 0 /
+0.20 / 1.0 / 2.0 / 2.0 centred on the pivot; easings and holding the body to 40%
+/ 70% of the hour side; the bisector tangent against a tangent from a 4x denser
+curve, at 1x and 3x widths.
+
+**A7. Width profiles as data.** Widths per sample on `main.c`'s centerline,
+domain from the end of the swell (u = 0) to the minute tip (u = 1), priced over
+the clock by kind of change. Columns shown: as a watchface, 01:13, 03:00, 10:10,
+08:20, 12:33, 06:00; hands closing, 12:00, 07:38, 10:55, 09:50, 12:02.
+Curvature from a dense centerline (16 / 180 / 16 segments) as turn per arc,
+taking the sharpest value in each sample's interval. Variants as in 5.3-5.6.
+Asymmetry about the centerline: a split k in [-1, 1] per sample with the
++normal edge at `pw (1 + k) / 2`; outside of the bend `k = -k0 g(s) turn / pi`
+(g fading from the pivot to the connector's ends), spine `k = k0`, screen
+`k = k0 (n . L)` with L toward lower right, k0 = 0.5 and 1. Hand-length and
+thickness runs compiled `main.c` with the length, width and swell constants
+overridden. Swell and tip runs used 45 hour-stem segments and crops of the hour
+tip for 10:10 and 03:00. Square corners: a horizontal run of 2+ px directly
+meeting a vertical one in the rounded tip outline, over the 659 minutes with the
+hands more than 15 degrees apart. Fold: half the polygon width against the dense
+turning radius; holes are black pixels at least 1 px inside the polygon.
+Overlap defects: non-white pixels where the polygon's winding has magnitude 2 or
+more, and the same with the two halves drawn as separate paths.
+
+**A8. Hand-length research.** Sources: Esslinger, "How to determine what clock
+hand size to use"; Quill & Pad, "The secret to good watch design: the art of
+proportion" (2023-12-02); Tutkit, "Watch design: designing the dial"; Facer
+community, "Hands sizes ratio"; Klockit clock hands; hand sets from Lucius
+Atelier (sword, hour / minute / second 8 / 12 / 12.5 mm) and namokiMODS
+(pitched dauphine 8.5 / 12.5 / 12.5, MarineMaster style 9 / 11.5 / 12.5).
+
+## Appendix B. Connector families measured
+
+Generated, before its script was retired, over all 720 hand positions and all
+six stem configurations; the method is study A4. Static from here
+on.
+
+`rev` = worst reverse turn in the drawn line, degrees (0 = never swerves).  `k(end)` = curvature at the stem junctions as a fraction of that connector's peak (0 = meets the straight stem with no curvature step).  `swerve` = share of hand positions at which k changes sign anywhere.  `overlap` = depth at exact overlap, which the spec caps at 2 px.  `d=90` = depth at quadrature, which the spec wants clearly non-zero.
+
+### stems: current: r_h=0.45R r_m=0.54R (stem ratios 0.250/0.400)
+
+| family | rev | k(end) | swerve | overlap | d=90 |
+|---|---|---|---|---|---|
+| C0 cubic (current) | 1.93 | 0.459 | 59% | 0.00 | 12.61 |
+| C1 cubic | 6.55 | 1.000 | 61% | 0.00 | 17.36 |
+| D1 cubic | 1.91 | 0.820 | 36% | 0.00 | 13.18 |
+| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 13.16 |
+| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 10.12 |
+| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 8.59 |
+| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 13.18 |
+
+### stems: strong-asym: r_h=0.30R r_m=0.70R (stem ratios 0.500/0.222)
+
+| family | rev | k(end) | swerve | overlap | d=90 |
+|---|---|---|---|---|---|
+| C0 cubic (current) | 5.41 | 1.000 | 84% | 0.00 | 12.61 |
+| C1 cubic | 7.46 | 1.000 | 72% | 0.00 | 14.85 |
+| D1 cubic | 6.03 | 0.846 | 82% | 0.00 | 8.79 |
+| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 8.77 |
+| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 6.75 |
+| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 5.73 |
+| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 8.79 |
+
+### stems: short: r_h=0.25R r_m=0.30R (stem ratios 0.583/0.667)
+
+| family | rev | k(end) | swerve | overlap | d=90 |
+|---|---|---|---|---|---|
+| C0 cubic (current) | 0.98 | 1.000 | 12% | 0.00 | 12.61 |
+| C1 cubic | 6.55 | 1.000 | 61% | 0.00 | 9.64 |
+| D1 cubic | 1.91 | 0.820 | 36% | 0.00 | 7.32 |
+| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 7.31 |
+| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 5.62 |
+| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 4.77 |
+| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 7.32 |
+
+### stems: long: r_h=0.56R r_m=0.75R (stem ratios 0.067/0.167)
+
+| family | rev | k(end) | swerve | overlap | d=90 |
+|---|---|---|---|---|---|
+| C0 cubic (current) | 2.83 | 0.473 | 83% | 0.00 | 12.61 |
+| C1 cubic | 6.61 | 1.000 | 63% | 0.00 | 22.67 |
+| D1 cubic | 2.12 | 0.772 | 47% | 0.00 | 16.40 |
+| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 16.37 |
+| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 12.59 |
+| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 10.69 |
+| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 16.40 |
+
+### stems: symmetric: r_h=0.50R r_m=0.50R (stem ratios 0.167/0.444)
+
+| family | rev | k(end) | swerve | overlap | d=90 |
+|---|---|---|---|---|---|
+| C0 cubic (current) | 1.92 | 0.452 | 41% | 0.00 | 12.61 |
+| C1 cubic | 6.52 | 1.000 | 58% | 0.00 | 17.68 |
+| D1 cubic | 1.68 | 1.000 | 19% | 0.00 | 14.64 |
+| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 14.62 |
+| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 11.24 |
+| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 9.54 |
+| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 14.64 |
+
+### stems: swapped: r_h=0.54R r_m=0.45R (stem ratios 0.100/0.500)
+
+| family | rev | k(end) | swerve | overlap | d=90 |
+|---|---|---|---|---|---|
+| C0 cubic (current) | 1.93 | 0.459 | 59% | 0.00 | 12.61 |
+| C1 cubic | 6.55 | 1.000 | 61% | 0.00 | 17.36 |
+| D1 cubic | 1.91 | 0.820 | 35% | 0.00 | 13.18 |
+| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 13.16 |
+| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 10.12 |
+| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 8.59 |
+| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 13.18 |
+

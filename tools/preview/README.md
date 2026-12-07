@@ -53,7 +53,7 @@ changes with it.
   builds; the drawn ink lands exactly on the polygon's bounds; and a polygon
   built in Python from the C's own widths draws pixel-identically to the C.
   It was also matched against ten emulator captures, 0 of 456,000 pixels
-  different (docs/pivot-design.md section 44); those captures are not committed.
+  different (docs/stroke-design.md, section 2); those captures are not committed.
 - `check_c_pivot.py`: `calculate_pivot_point`, lifted verbatim and compiled,
   against the D1 formula over 720 positions in six stem configurations.
 - `check_profile.py`: the designed profile evaluated in Python against
@@ -63,4 +63,4 @@ changes with it.
   divisions per rebuild, desktop time, and a checksum.
 
 The design record, including what each retired study did, is
-`docs/pivot-design.md`.
+`docs/stroke-design.md`.

@@ -5,7 +5,7 @@
 
 It lifts `calculate_pivot_point` and the handful of vector helpers it uses
 straight out of `main.c`, compiles them, and compares the result against the D1
-rule as written in docs/pivot-design.md, evaluated independently in Python, at
+rule as written in docs/stroke-design.md, evaluated independently in Python, at
 every hand position in six stem configurations.  If the two ever disagree, the
 C was edited without the design or the design without the C.
 
