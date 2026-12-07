@@ -411,6 +411,11 @@ watch, and pulled into range on arrival:
 
 Stem lengths stay fixed and are not exposed; their value is to be revisited.
 
+The page is `@rebble/clay` (the maintained fork; the original `pebble-clay`
+has no gabbro build). It is generated on the phone with everything inline and
+its result reaches the watch by AppMessage, so the app declares no permissions
+(`usesPermissions: []`) and only the `configurable` capability.
+
 - **Hand lengths.** Convention (Esslinger's clock-hand guide; Quill & Pad on the
   Rolex Explorer I 36 mm): the minute hand reaches the minute track, the hour
   hand stops short of the hour markers. Aftermarket wristwatch hand sets give
