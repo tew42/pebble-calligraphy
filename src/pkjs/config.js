@@ -1,24 +1,16 @@
 /*
- * The settings page, built for the watch it configures: stroke weight and
- * minute tip have their own pixel ranges and defaults per watch, matching the
- * limits in src/c/main.c.  The minute tip is in half pixels (a list value of
- * 2 is 1 px) and, like every setting, reaches the watch as an integer.
+ * The settings page, built for the watch it configures: the widths have their
+ * own pixel ranges and defaults per watch, matching the limits in
+ * src/c/main.c.  Every value reaches the watch as an integer; Clay sends the
+ * half-pixel tip slider in tenths of a pixel.
  */
 var WATCHES = {
-  emery: { weight: { min: 5, max: 15, def: 6 }, tipMaxHalfPx: 10 },
-  gabbro: { weight: { min: 6, max: 20, def: 8 }, tipMaxHalfPx: 12 }
+  emery: { width: { min: 5, max: 15, def: 6 }, tipMax: 5 },
+  gabbro: { width: { min: 6, max: 20, def: 8 }, tipMax: 6 }
 };
 
 function watchFor(platform) {
   return WATCHES[platform] || WATCHES.emery;
-}
-
-function tipOptions(maxHalfPx) {
-  var options = [];
-  for (var half = 2; half <= maxHalfPx; half++) {
-    options.push({ label: (half / 2) + ' px', value: String(half) });
-  }
-  return options;
 }
 
 function build(platform) {
@@ -28,34 +20,12 @@ function build(platform) {
     {
       type: 'section',
       items: [
-        { type: 'heading', defaultValue: 'Stroke' },
-        {
-          type: 'slider',
-          messageKey: 'StrokeWeight',
-          label: 'Stroke weight (px)',
-          defaultValue: watch.weight.def,
-          min: watch.weight.min,
-          max: watch.weight.max,
-          step: 1
-        },
-        {
-          type: 'select',
-          messageKey: 'MinuteTip',
-          label: 'Minute tip',
-          defaultValue: '2',
-          options: tipOptions(watch.tipMaxHalfPx),
-          serializeValueAs: 'integer'
-        }
-      ]
-    },
-    {
-      type: 'section',
-      items: [
-        { type: 'heading', defaultValue: 'Hands' },
+        { type: 'heading', defaultValue: 'Minute hand' },
         {
           type: 'slider',
           messageKey: 'MinuteLength',
-          label: 'Minute hand (% of face radius)',
+          label: 'Length (%)',
+          description: 'Percent of the face radius.',
           defaultValue: 90,
           min: 80,
           max: 95,
@@ -63,11 +33,38 @@ function build(platform) {
         },
         {
           type: 'slider',
+          messageKey: 'MinuteTip',
+          label: 'Tip width (px)',
+          description: 'Width at the tip. At 1 px the hand ends in a fine point.',
+          defaultValue: 1,
+          min: 1,
+          max: watch.tipMax,
+          step: 0.5
+        }
+      ]
+    },
+    {
+      type: 'section',
+      items: [
+        { type: 'heading', defaultValue: 'Hour hand' },
+        {
+          type: 'slider',
           messageKey: 'HourLength',
-          label: 'Hour hand (% of minute hand)',
+          label: 'Length (%)',
+          description: 'Percent of the minute hand\'s length.',
           defaultValue: 67,
           min: 60,
           max: 80,
+          step: 1
+        },
+        {
+          type: 'slider',
+          messageKey: 'StrokeWeight',
+          label: 'Width (px)',
+          description: 'Width of the hour hand. The stroke tapers from here to the minute hand\'s tip.',
+          defaultValue: watch.width.def,
+          min: watch.width.min,
+          max: watch.width.max,
           step: 1
         }
       ]
@@ -80,18 +77,18 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-/* Clay keeps one saved set per phone, shared by every watch; a value saved on
-   one watch can be out of range on another (a 6 px minute tip on emery would
-   leave the list blank and send nothing usable).  Pulls them into range. */
+/* Clay keeps one saved set per phone, shared by every watch; a width saved on
+   one watch can be out of range on another.  Pulls the saved widths into the
+   range of the watch being configured. */
 function savedInRange(saved, platform) {
   var watch = watchFor(platform);
   var inRange = {};
   if (saved.StrokeWeight !== undefined) {
-    inRange.StrokeWeight = clamp(Number(saved.StrokeWeight) || watch.weight.def,
-                                 watch.weight.min, watch.weight.max);
+    inRange.StrokeWeight = clamp(Number(saved.StrokeWeight) || watch.width.def,
+                                 watch.width.min, watch.width.max);
   }
   if (saved.MinuteTip !== undefined) {
-    inRange.MinuteTip = String(clamp(parseInt(saved.MinuteTip, 10) || 2, 2, watch.tipMaxHalfPx));
+    inRange.MinuteTip = clamp(Number(saved.MinuteTip) || 1, 1, watch.tipMax);
   }
   return inRange;
 }

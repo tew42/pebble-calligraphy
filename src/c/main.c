@@ -23,6 +23,11 @@
  * docs/stroke-design.md on the tools branch.
  */
 
+/* Development only: UP and DOWN step the time by a minute and an hour.
+   Watchfaces get no buttons, so switch the project to a watchapp before
+   enabling this, and back before releasing; it is off for every other build. */
+/* #define CALLIGRAPHY_DEBUG_TIME */
+
 /* --- Design --------------------------------------------------------------- */
 
 /* The straight radial stems: the outer share of each hand. */
@@ -70,25 +75,26 @@
 /* --- Settings ------------------------------------------------------------- */
 
 /* Set from the phone (src/pkjs/config.js, which repeats these ranges).
-   Widths are whole pixels with a range and default per watch; the minute tip
-   is in half pixels; hand lengths are percent: the minute hand of the face
-   radius, the hour hand of the minute hand. */
-#define SETTINGS_VERSION 1
+   The stroke weight (the hour hand's width) is whole pixels with a range and
+   default per watch; the minute tip is tenths of a pixel, as the page's
+   half-pixel slider sends it; hand lengths are percent: the minute hand of the
+   face radius, the hour hand of the minute hand. */
+#define SETTINGS_VERSION 2
 
 #if defined(PBL_PLATFORM_GABBRO)
 #define STROKE_WEIGHT_DEFAULT 8
 #define STROKE_WEIGHT_MIN 6
 #define STROKE_WEIGHT_MAX 20
-#define MINUTE_TIP_HALF_PX_MAX 12
+#define MINUTE_TIP_TENTHS_MAX 60
 #else
 #define STROKE_WEIGHT_DEFAULT 6
 #define STROKE_WEIGHT_MIN 5
 #define STROKE_WEIGHT_MAX 15
-#define MINUTE_TIP_HALF_PX_MAX 10
+#define MINUTE_TIP_TENTHS_MAX 50
 #endif
 
-#define MINUTE_TIP_HALF_PX_DEFAULT 2
-#define MINUTE_TIP_HALF_PX_MIN 2
+#define MINUTE_TIP_TENTHS_DEFAULT 10
+#define MINUTE_TIP_TENTHS_MIN 10
 
 #define MINUTE_LENGTH_PERCENT_DEFAULT 90
 #define MINUTE_LENGTH_PERCENT_MIN 80
@@ -101,7 +107,7 @@
 typedef struct {
   uint8_t version;
   uint8_t stroke_weight;
-  uint8_t minute_tip_half_px;
+  uint8_t minute_tip_tenths;
   uint8_t minute_length_percent;
   uint8_t hour_length_percent;
 } Settings;
@@ -109,13 +115,13 @@ typedef struct {
 static Settings s_settings = {
   .version = SETTINGS_VERSION,
   .stroke_weight = STROKE_WEIGHT_DEFAULT,
-  .minute_tip_half_px = MINUTE_TIP_HALF_PX_DEFAULT,
+  .minute_tip_tenths = MINUTE_TIP_TENTHS_DEFAULT,
   .minute_length_percent = MINUTE_LENGTH_PERCENT_DEFAULT,
   .hour_length_percent = HOUR_LENGTH_PERCENT_DEFAULT,
 };
 
 static float stroke_weight(void) { return (float)s_settings.stroke_weight; }
-static float minute_tip_width(void) { return 0.5f * (float)s_settings.minute_tip_half_px; }
+static float minute_tip_width(void) { return (float)s_settings.minute_tip_tenths / 10.0f; }
 static float minute_length_ratio(void) { return 0.01f * (float)s_settings.minute_length_percent; }
 
 static float hour_length_ratio(void) {
@@ -606,8 +612,8 @@ static Settings clamped_settings(Settings settings) {
   settings.version = SETTINGS_VERSION;
   settings.stroke_weight =
       clamp_setting(settings.stroke_weight, STROKE_WEIGHT_MIN, STROKE_WEIGHT_MAX);
-  settings.minute_tip_half_px = clamp_setting(settings.minute_tip_half_px,
-                                              MINUTE_TIP_HALF_PX_MIN, MINUTE_TIP_HALF_PX_MAX);
+  settings.minute_tip_tenths =
+      clamp_setting(settings.minute_tip_tenths, MINUTE_TIP_TENTHS_MIN, MINUTE_TIP_TENTHS_MAX);
   settings.minute_length_percent = clamp_setting(
       settings.minute_length_percent, MINUTE_LENGTH_PERCENT_MIN, MINUTE_LENGTH_PERCENT_MAX);
   settings.hour_length_percent = clamp_setting(settings.hour_length_percent,
@@ -635,7 +641,7 @@ static void read_setting(DictionaryIterator *iterator, uint32_t key, uint8_t *se
 static void inbox_received_handler(DictionaryIterator *iterator, void *context) {
   Settings incoming = s_settings;
   read_setting(iterator, MESSAGE_KEY_StrokeWeight, &incoming.stroke_weight);
-  read_setting(iterator, MESSAGE_KEY_MinuteTip, &incoming.minute_tip_half_px);
+  read_setting(iterator, MESSAGE_KEY_MinuteTip, &incoming.minute_tip_tenths);
   read_setting(iterator, MESSAGE_KEY_MinuteLength, &incoming.minute_length_percent);
   read_setting(iterator, MESSAGE_KEY_HourLength, &incoming.hour_length_percent);
   s_settings = clamped_settings(incoming);
@@ -645,11 +651,6 @@ static void inbox_received_handler(DictionaryIterator *iterator, void *context) 
 
 /* --- Time ----------------------------------------------------------------- */
 
-/*
- * Development only: UP and DOWN step the time by a minute and an hour.  Set by
- * the CMake option CALLIGRAPHY_DEBUG_TIME, which refuses a watchface build
- * (watchfaces get no buttons): set "watchface": false in package.json first.
- */
 #ifdef CALLIGRAPHY_DEBUG_TIME
 static int s_debug_offset_minutes;
 #endif
