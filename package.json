@@ -1,6 +1,8 @@
 {
     "author": "Thomas Winkler",
-    "dependencies": {},
+    "dependencies": {
+        "pebble-clay": "^1.0.4"
+    },
     "keywords": [
         "pebble-app"
     ],
@@ -8,7 +10,12 @@
     "pebble": {
         "displayName": "Calligraphy (Minimal v2)",
         "enableMultiJS": true,
-        "messageKeys": [],
+        "messageKeys": [
+            "StrokeWeight",
+            "MinuteTip",
+            "MinuteLength",
+            "HourLength"
+        ],
         "projectType": "native",
         "resources": {
             "media": []
@@ -21,7 +28,10 @@
         "uuid": "073d9861-5368-4914-aefb-d269b0b1c699",
         "watchapp": {
             "watchface": true
-        }
+        },
+        "capabilities": [
+            "configurable"
+        ]
     },
     "version": "0.1.0"
 }
