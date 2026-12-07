@@ -37,7 +37,7 @@
  *
  *   hour swell     ceil(swell length / MINIMUM_SAMPLE_SPACING)
  *   minute release ceil(release length / MINIMUM_SAMPLE_SPACING), none when
- *                  the minute tip has no fill (MINUTE_TIP_WIDTH 1 px)
+ *                  the minute tip has no fill (a 1 px tip)
  *   rest of a stem 1 (the width varies too slowly to need more)
  *   connector      ceil(sqrt(CONNECTOR_ERROR_COEFFICIENT * radius /
  *                            EDGE_TOLERANCE)), 21 on emery, 24 on gabbro
@@ -67,21 +67,56 @@
 #error CENTERLINE_POINT_CAPACITY must fit in uint8_t
 #endif
 
-#define HOUR_LENGTH_RATIO 0.60f
-#define MINUTE_LENGTH_RATIO 0.90f
+/*
+ * Settings, changed from the phone (src/pkjs).  Widths are whole pixels with
+ * their own range and default per watch; the minute tip is kept in half
+ * pixels; hand lengths are percent: the minute hand of the face radius, the
+ * hour hand of the minute hand.
+ */
+#define SETTINGS_VERSION 1
+
+#define STROKE_WEIGHT_DEFAULT_EMERY 6
+#define STROKE_WEIGHT_MIN_EMERY 5
+#define STROKE_WEIGHT_MAX_EMERY 15
+#define MINUTE_TIP_HALF_PX_MAX_EMERY 10
+
+#define STROKE_WEIGHT_DEFAULT_GABBRO 8
+#define STROKE_WEIGHT_MIN_GABBRO 6
+#define STROKE_WEIGHT_MAX_GABBRO 20
+#define MINUTE_TIP_HALF_PX_MAX_GABBRO 12
+
+#if defined(PBL_PLATFORM_GABBRO)
+#define STROKE_WEIGHT_DEFAULT STROKE_WEIGHT_DEFAULT_GABBRO
+#define STROKE_WEIGHT_MIN STROKE_WEIGHT_MIN_GABBRO
+#define STROKE_WEIGHT_MAX STROKE_WEIGHT_MAX_GABBRO
+#define MINUTE_TIP_HALF_PX_MAX MINUTE_TIP_HALF_PX_MAX_GABBRO
+#else
+#define STROKE_WEIGHT_DEFAULT STROKE_WEIGHT_DEFAULT_EMERY
+#define STROKE_WEIGHT_MIN STROKE_WEIGHT_MIN_EMERY
+#define STROKE_WEIGHT_MAX STROKE_WEIGHT_MAX_EMERY
+#define MINUTE_TIP_HALF_PX_MAX MINUTE_TIP_HALF_PX_MAX_EMERY
+#endif
+
+#define MINUTE_TIP_HALF_PX_DEFAULT 2
+#define MINUTE_TIP_HALF_PX_MIN 2
+
+#define MINUTE_LENGTH_PERCENT_DEFAULT 90
+#define MINUTE_LENGTH_PERCENT_MIN 80
+#define MINUTE_LENGTH_PERCENT_MAX 95
+
+#define HOUR_LENGTH_PERCENT_DEFAULT 67
+#define HOUR_LENGTH_PERCENT_MIN 60
+#define HOUR_LENGTH_PERCENT_MAX 80
 
 #define HOUR_STEM_RATIO 0.25f
 #define MINUTE_STEM_RATIO 0.4f
-
-#define HOUR_BODY_WIDTH 6.0f
-#define MINUTE_TIP_WIDTH 1.0f
 
 /* The hour tip and the swell up to the body scale with the body width, so the
    tip is the same shape at every width. */
 #define HOUR_TIP_RATIO 0.5f
 #define HOUR_SWELL_RATIO (1.0f / 3.0f)
 
-/* The minute end mirrors the hour end: the taper reaches MINUTE_TIP_WIDTH, then
+/* The minute end mirrors the hour end: the taper reaches the minute tip, then
    over MINUTE_RELEASE_RATIO * that width of arc the stroke closes to a point.
    With a 1 px minute tip there is no fill left to close, and no release. */
 #define MINUTE_RELEASE_RATIO (1.0f / 3.0f)
@@ -115,6 +150,14 @@ typedef struct {
 typedef struct {
   uint8_t pivot_index;
 } CenterlineResult;
+
+typedef struct {
+  uint8_t version;
+  uint8_t stroke_weight;
+  uint8_t minute_tip_half_px;
+  uint8_t minute_length_percent;
+  uint8_t hour_length_percent;
+} Settings;
 
 typedef struct {
   GRect bounds;
@@ -168,6 +211,14 @@ static GPoint s_polygon_points[POLYGON_POINT_CAPACITY];
 static uint8_t s_centerline_point_count;
 
 static GeometryState s_geometry_state;
+
+static Settings s_settings = {
+  .version = SETTINGS_VERSION,
+  .stroke_weight = STROKE_WEIGHT_DEFAULT,
+  .minute_tip_half_px = MINUTE_TIP_HALF_PX_DEFAULT,
+  .minute_length_percent = MINUTE_LENGTH_PERCENT_DEFAULT,
+  .hour_length_percent = HOUR_LENGTH_PERCENT_DEFAULT
+};
 static SolverWorkspace s_solver_workspace;
 
 static GPathInfo s_path_info = {
@@ -413,14 +464,31 @@ static int clamp_int(int value, int minimum, int maximum) {
     : (value > maximum ? maximum : value);
 }
 
+static float stroke_weight(void) {
+  return (float)s_settings.stroke_weight;
+}
+
+static float minute_tip_width(void) {
+  return 0.5f * (float)s_settings.minute_tip_half_px;
+}
+
+static float minute_length_ratio(void) {
+  return 0.01f * (float)s_settings.minute_length_percent;
+}
+
+static float hour_length_ratio(void) {
+  return minute_length_ratio() *
+    0.01f * (float)s_settings.hour_length_percent;
+}
+
 static float hour_swell_length(void) {
-  return HOUR_SWELL_RATIO * HOUR_BODY_WIDTH;
+  return HOUR_SWELL_RATIO * stroke_weight();
 }
 
 static float minute_release_length(void) {
-  return MINUTE_TIP_WIDTH >
+  return minute_tip_width() >
          OUTLINE_WIDTH_COMPENSATION + VECTOR_EPSILON
-    ? MINUTE_RELEASE_RATIO * MINUTE_TIP_WIDTH
+    ? MINUTE_RELEASE_RATIO * minute_tip_width()
     : 0.0f;
 }
 
@@ -1315,11 +1383,11 @@ static CenterlineResult build_centerline(
 
   const float hour_length =
     maximum_radius *
-    HOUR_LENGTH_RATIO;
+    hour_length_ratio();
 
   const float minute_length =
     maximum_radius *
-    MINUTE_LENGTH_RATIO;
+    minute_length_ratio();
 
   const Vec2 hour_point =
     point_on_clock(
@@ -1529,15 +1597,15 @@ static void update_cumulative_lengths(void) {
 /* ------------------------------------------------------------------------- */
 
 /*
- * The hour tip is HOUR_TIP_RATIO of the body.  Over the first
- * HOUR_SWELL_RATIO * body of arc the width swells to HOUR_BODY_WIDTH, then
- * falls to MINUTE_TIP_WIDTH as the square of the arc still to go:
+ * The hour tip is HOUR_TIP_RATIO of the body (the stroke weight).  Over the
+ * first HOUR_SWELL_RATIO * body of arc the width swells to the body, then
+ * falls to the minute tip as the square of the arc still to go:
  *
  *   w = tip + (body - tip) (1 - u)^2,   u = 0 where the swell ends, 1 where
  *                                       the release starts
  *
  * Over the release, the last MINUTE_RELEASE_RATIO * tip of arc, the width
- * closes from MINUTE_TIP_WIDTH to a point (the width at which the fill
+ * closes from the minute tip to a point (the width at which the fill
  * vanishes), the hour swell mirrored.  A 1 px minute tip has no release.
  *
  * There is no width set at the pivot and no special case near hand overlap.
@@ -1567,8 +1635,8 @@ static float calculate_stroke_width(
 
     return interpolate_float(
       HOUR_TIP_RATIO *
-      HOUR_BODY_WIDTH,
-      HOUR_BODY_WIDTH,
+      stroke_weight(),
+      stroke_weight(),
       smooth_unit(swell_position)
     );
   }
@@ -1587,7 +1655,7 @@ static float calculate_stroke_width(
     total_length - release_start > VECTOR_EPSILON
   ) {
     return interpolate_float(
-      MINUTE_TIP_WIDTH,
+      minute_tip_width(),
       OUTLINE_WIDTH_COMPENSATION,
       smooth_unit(
         (arc_length - release_start) /
@@ -1614,10 +1682,10 @@ static float calculate_stroke_width(
         )
       : 0.0f;
 
-  return MINUTE_TIP_WIDTH +
+  return minute_tip_width() +
     (
-      HOUR_BODY_WIDTH -
-      MINUTE_TIP_WIDTH
+      stroke_weight() -
+      minute_tip_width()
     ) *
     remaining *
     remaining;
@@ -2250,6 +2318,174 @@ static void main_window_unload(Window *window) {
 }
 
 /* ------------------------------------------------------------------------- */
+/* Settings                                                                  */
+/* ------------------------------------------------------------------------- */
+
+#define SETTINGS_PERSIST_KEY 1
+
+static uint8_t clamp_setting(
+    int32_t value,
+    int32_t minimum,
+    int32_t maximum
+) {
+  return (uint8_t)(
+    value < minimum
+      ? minimum
+      : (value > maximum ? maximum : value)
+  );
+}
+
+/* Out-of-range values, from an old phone page or an old stored record, are
+   pulled into range rather than rejected. */
+static Settings clamped_settings(Settings settings) {
+  settings.version =
+    SETTINGS_VERSION;
+
+  settings.stroke_weight =
+    clamp_setting(
+      settings.stroke_weight,
+      STROKE_WEIGHT_MIN,
+      STROKE_WEIGHT_MAX
+    );
+
+  settings.minute_tip_half_px =
+    clamp_setting(
+      settings.minute_tip_half_px,
+      MINUTE_TIP_HALF_PX_MIN,
+      MINUTE_TIP_HALF_PX_MAX
+    );
+
+  settings.minute_length_percent =
+    clamp_setting(
+      settings.minute_length_percent,
+      MINUTE_LENGTH_PERCENT_MIN,
+      MINUTE_LENGTH_PERCENT_MAX
+    );
+
+  settings.hour_length_percent =
+    clamp_setting(
+      settings.hour_length_percent,
+      HOUR_LENGTH_PERCENT_MIN,
+      HOUR_LENGTH_PERCENT_MAX
+    );
+
+  return settings;
+}
+
+static void load_settings(void) {
+  if (!persist_exists(SETTINGS_PERSIST_KEY)) {
+    return;
+  }
+
+  Settings stored;
+
+  if (
+    persist_read_data(
+      SETTINGS_PERSIST_KEY,
+      &stored,
+      sizeof(stored)
+    ) != (int)sizeof(stored) ||
+    stored.version != SETTINGS_VERSION
+  ) {
+    return;
+  }
+
+  s_settings =
+    clamped_settings(stored);
+}
+
+/* A setting arrives as a number from a slider or as text from a list. */
+static bool read_setting(
+    DictionaryIterator *iterator,
+    uint32_t key,
+    int32_t *value
+) {
+  const Tuple *tuple =
+    dict_find(iterator, key);
+
+  if (!tuple) {
+    return false;
+  }
+
+  switch (tuple->type) {
+    case TUPLE_CSTRING:
+      *value =
+        atoi(tuple->value->cstring);
+      return true;
+
+    case TUPLE_INT:
+    case TUPLE_UINT:
+      if (tuple->length == 1) {
+        *value =
+          tuple->type == TUPLE_INT
+            ? tuple->value->int8
+            : tuple->value->uint8;
+      } else if (tuple->length == 2) {
+        *value =
+          tuple->type == TUPLE_INT
+            ? tuple->value->int16
+            : tuple->value->uint16;
+      } else {
+        *value =
+          tuple->type == TUPLE_INT
+            ? tuple->value->int32
+            : (int32_t)tuple->value->uint32;
+      }
+      return true;
+
+    default:
+      return false;
+  }
+}
+
+static void inbox_received_handler(
+    DictionaryIterator *iterator,
+    void *context
+) {
+  Settings incoming =
+    s_settings;
+
+  int32_t value;
+
+  if (read_setting(iterator, MESSAGE_KEY_StrokeWeight, &value)) {
+    incoming.stroke_weight =
+      clamp_setting(value, 0, 255);
+  }
+
+  if (read_setting(iterator, MESSAGE_KEY_MinuteTip, &value)) {
+    incoming.minute_tip_half_px =
+      clamp_setting(value, 0, 255);
+  }
+
+  if (read_setting(iterator, MESSAGE_KEY_MinuteLength, &value)) {
+    incoming.minute_length_percent =
+      clamp_setting(value, 0, 255);
+  }
+
+  if (read_setting(iterator, MESSAGE_KEY_HourLength, &value)) {
+    incoming.hour_length_percent =
+      clamp_setting(value, 0, 255);
+  }
+
+  s_settings =
+    clamped_settings(incoming);
+
+  persist_write_data(
+    SETTINGS_PERSIST_KEY,
+    &s_settings,
+    sizeof(s_settings)
+  );
+
+  invalidate_geometry();
+
+  if (s_canvas_layer) {
+    layer_mark_dirty(
+      s_canvas_layer
+    );
+  }
+}
+
+/* ------------------------------------------------------------------------- */
 /* Lifecycle                                                                 */
 /* ------------------------------------------------------------------------- */
 
@@ -2270,6 +2506,17 @@ static bool init(void) {
 #endif
 
   initialize_solver_workspace();
+
+  load_settings();
+
+  app_message_register_inbox_received(
+    inbox_received_handler
+  );
+
+  app_message_open(
+    128,
+    64
+  );
 
   if (!read_current_system_time()) {
     s_current_time = (struct tm) {
@@ -2339,6 +2586,8 @@ static bool init(void) {
 }
 
 static void deinit(void) {
+  app_message_deregister_callbacks();
+
   if (s_tick_timer_subscribed) {
     tick_timer_service_unsubscribe();
 
