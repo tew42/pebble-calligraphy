@@ -414,7 +414,25 @@ Stem lengths stay fixed and are not exposed; their value is to be revisited.
 The page is `@rebble/clay` (the maintained fork; the original `pebble-clay`
 has no gabbro build). It is generated on the phone with everything inline and
 its result reaches the watch by AppMessage, so the app declares no permissions
-(`usesPermissions: []`) and only the `configurable` capability.
+(`usesPermissions: []`) and only the `configurable` capability, with
+`manifestVersion: 2` stated: the phone app ignores the permission list of a
+build below version 2 and treats it as legacy. Checked against the PebbleOS SDK
+and the phone app's source:
+- **Permissions.** Under version 2 with no permissions, opening the inline
+  settings page, AppMessage both ways, the watch info and the account and
+  watch tokens need none, and the app shows "This app doesn't use any
+  permissions". The SDK warns on every build that no permissions are declared;
+  for this app that is expected.
+- **The OS calls.** `PBL_PLATFORM_GABBRO` and `PBL_PLATFORM_EMERY` are the
+  SDK's macros. Every OS call the watchface makes is exported for both
+  watches, none deprecated. `GPath` is public, and `gpath_create` keeps the
+  caller's points (so setting `num_points` after creation is supported).
+  `app_message_open(128, 64)` is within limits.
+- **The drawing code** (fill, outline, lines, trigonometry) is the same as the
+  copy in `tools/preview/vendor/pebbleos`, apart from two type widenings this
+  watchface never reaches.
+- **The build.** The project still builds with waf, which the SDK now marks
+  deprecated in favour of CMake.
 
 - **Hand lengths.** Convention (Esslinger's clock-hand guide; Quill & Pad on the
   Rolex Explorer I 36 mm): the minute hand reaches the minute track, the hour
