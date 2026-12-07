@@ -21,8 +21,8 @@ each study well enough to rebuild it on the harness.
 | Stems | straight radial runs: the outer 25% of the hour hand, 40% of the minute hand |
 | Connector | two minimum-bending cubic Hermite pieces joined at a pivot P |
 | Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
-| Width | hour tip 1/2 of the 6 px body, swelling to the body over 1/3 of the body's width of arc (2 px), then `w = 1 + 5 (1 - u)^2` to the 1 px minute tip |
-| Sampling | the swell at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
+| Width | hour tip 1/2 of the 6 px body, swelling to the body over 1/3 of the body's width of arc (2 px), then `w = 1 + 5 (1 - u)^2` to the 1 px minute tip; a wider minute tip ends in a short release to a point (5.7) |
+| Sampling | the swell (and any minute release) at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
 | Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half; outline vertices halfway between pixels round toward the centerline |
 
 `C` is the watch centre; `u_h`, `u_m` are the unit radials to the inner stem
@@ -30,8 +30,7 @@ ends; `r_h = 0.45 R` and `r_m = 0.54 R` are their radii; `d` is the angle
 between the hands; `u` runs along the arc from the end of the swell (0) to the
 minute tip (1).
 
-**Decided, not yet in `main.c`:** settings ranges for the hand lengths
-(section 8).
+**Decided, not yet in `main.c`:** the settings and their ranges (section 8).
 
 **Open:** section 9.
 
@@ -301,6 +300,29 @@ shape at every size: each edge rises at a slope of `(1 - t) / (2q)`.
   No floor helps at 4 px; it only moves which minutes. A minimum body of 5-6 px
   would, or rounding the cap so its corners always chamfer (not measured).
 
+### 5.7 The minute end
+
+The outline used to close to a single point at the minute tip whatever the
+width. That agrees with the quadratic only while the minute tip is 1 px (fill
+0); for a tip t > 1 the edges ran straight from the minute stem's start to the
+point instead of following the quadratic to t: (t - 1) / 2 px off per edge at
+the tip, 1 px at t = 3, 2 px at t = 5, spread over the whole one-segment
+minute stem. Rendered at t = 1, 3, 5 (6 on gabbro), at 10:10, 01:50, 03:00,
+07:20 (A10):
+
+| end | result |
+| --- | --- |
+| point (as was) | identical at 1 px; at 3-5 px the width piles up inside the stem and the hand ends in a long spike |
+| flat cut at t | honours the quadratic; reads as chopped off, and its square corners round unevenly on diagonals |
+| flat cut, then a release to a point over t / 3 of arc (the hour swell mirrored) | a short rounded or chamfered nose; at 03:00 and t = 3 a one-pixel pip from the release's lone sample |
+| two or three uneven prongs ("dry brush") over t of arc | at 3 px they collapse into a slanted flat end; at 5-6 px they show near the axes but turn into grey speckle on diagonals, and change minute to minute |
+| a single slanted cut | not rendered |
+
+**Decided:** the flat cut plus release, with the release at t / 3 untuned. At
+the 1 px default there is no release and the drawing is unchanged. Tuning
+the release length and the alternatives (slanted cut, prongs from 5 px up) are
+open.
+
 ## 6. Sampling
 
 Before: 49 samples, a fixed 8 segments on the hour stem, 30 on the connector
@@ -312,7 +334,7 @@ keep the drawn edge within ε = 1/4 px of the true edge (the vertex rounding is
 
 | piece | limited by | segments | emery | gabbro |
 | --- | --- | --- | --- | --- |
-| hour swell | the 1 px spacing floor (the swell's curve alone would allow 0.9-1.3 px) | ceil(body / 3) | 2 (4 at 12 px) | 2 (4 at 12 px) |
+| hour swell, minute release | the 1 px spacing floor (the swell's curve alone would allow 0.9-1.3 px) | ceil(body / 3); ceil(t / 3), none at t = 1 | 2 (4 at 12 px); 0 | 2 (4 at 12 px); 0 |
 | rest of each stem | nothing: the quadratic stays within 1/4 px over a whole stem | 1 | 1 | 1 |
 | connector | edge error, which grows with R and falls with the square of the count | ceil(sqrt(1.04 R / ε)) | 21 | 24 |
 
@@ -361,8 +383,8 @@ at triple widths; kept.
 
 ## 7. Cost and code structure
 
-Per rebuild on emery (once a minute; `check_c_build.py`): **112 square roots,
-336 divisions inside them** (202 and 606 with the old sampling); all storage
+Per rebuild on emery (once a minute; `check_c_build.py`): **113 square roots,
+339 divisions inside them** (202 and 606 with the old sampling); all storage
 static (about 1 KB, sized for the largest sample count), no allocation, one
 `gpath` for the app's life with its point count set when the geometry is
 built, minute ticks only, geometry cached on the time.
@@ -376,31 +398,47 @@ built, minute ticks only, geometry cached on the time.
   the incoming and outgoing directions cancel exactly once a cycle, at 12:00 on
   the pivot sample.
 
-## 8. Settings ranges (for when they become settings)
+## 8. Settings
+
+**Chosen**, not yet built (a Clay page on the phone; values kept on the watch):
+
+| setting | emery | gabbro | step |
+| --- | --- | --- | --- |
+| stroke weight (hour body) | 5-15 px, default 6 | 6-20 px, default 8 | 1 px |
+| minute tip | from 1 px, default 1; upper limit open | same | 0.5 px |
+| minute hand length | 80-95% of the face radius, default 90% | same | 1% |
+| hour hand length | 60-80% of the minute hand, default 67% | same | 1% |
+
+Stem lengths stay fixed and are not exposed; their value is to be revisited.
 
 - **Hand lengths.** Convention (Esslinger's clock-hand guide; Quill & Pad on the
   Rolex Explorer I 36 mm): the minute hand reaches the minute track, the hour
   hand stops short of the hour markers. Aftermarket wristwatch hand sets give
   hour / minute of 0.67, 0.68 and 0.78, with minute hands 0.81-0.88 of a 28.5 mm
-  dial's radius. No authoritative ratio and no legibility study was found.
-  **Chosen:** minute 0.80-0.95 of the face radius (default 0.90); hour 0.60-0.80
-  of the minute hand (default 2/3). The hour hand is set as a fraction of the
-  minute hand because the look at the pivot depends on that proportion (5.4)
-  and the stem budget limits it (0.48-1.33 with today's stems). Defaults equal
-  today's 0.60 and 0.90 of R.
-- **Widths.** Up to 2x is anticipated. The quadratic, the 1/3 swell and the 1/2
-  tip all scale with the body; bodies under 5-6 px often square the tip's
-  corner (5.6).
+  dial's radius. No authoritative ratio and no legibility study was found. The
+  hour hand is set as a share of the minute hand because the look at the pivot
+  depends on that proportion (5.4) and the stem budget limits it (0.48-1.33 with
+  today's stems). Defaults equal today's 0.60 and 0.90 of R. Shown as percent.
+- **Stroke weight.** Separate pixel ranges and defaults per watch rather than
+  one scaled value; gabbro's default 8 is emery's 6 scaled by the face (7.8).
+  Rendered across both ranges (A11): clean throughout; from about 12 px on
+  emery (13-16 on gabbro) the notch at the pivot fills into a solid wedge
+  between about 10 and 25 degrees apart (5.5); bodies under 5-6 px often square
+  the hour tip's corner (5.6).
+- **Minute tip.** Rendered to 5 px on emery and 6 on gabbro (A11): above about
+  1.5 px the minute hand loses its hairline and reads as a line of even weight;
+  at 4 px and up the whole stroke is visibly heavier. It may not exceed the
+  stroke weight, or the taper runs backwards.
 - **Stems.** `3/5 <= r_m / r_h <= 5/3` (4.5).
 
 ## 9. Open
 
-- Hand-length, width and stem settings with the ranges in section 8, and a
-  settings page.
-- Emery to gabbro (260 x 260, round): the hands scale with the face but the
-  widths are fixed pixels, so the stroke reads about 23% thinner relative to
-  the hands unless the widths scale too.
-- Whether the solid wedge at the pivot at 12 px bodies is wanted (5.5).
+- Build the settings in section 8 and the Clay page; decide the minute tip's
+  upper limit.
+- Revisit the fixed stem lengths.
+- The minute end: tune the release length; a slanted cut, or prongs from 5 px
+  up, as alternatives (5.7).
+- Whether the solid wedge at the pivot at heavy weights is wanted (5.5, 8).
 - An emulator regression fixture: the ten captures need re-uploading.
 - The current `main.c` has not yet been built with the Pebble SDK or run in the
   emulator.
@@ -484,6 +522,13 @@ turning radius; holes are black pixels at least 1 px inside the polygon.
 Overlap defects: non-white pixels where the polygon's winding has magnitude 2 or
 more, and the same with the two halves drawn as separate paths.
 
+**A8. Hand-length research.** Sources: Esslinger, "How to determine what clock
+hand size to use"; Quill & Pad, "The secret to good watch design: the art of
+proportion" (2023-12-02); Tutkit, "Watch design: designing the dial"; Facer
+community, "Hands sizes ratio"; Klockit clock hands; hand sets from Lucius
+Atelier (sword, hour / minute / second 8 / 12 / 12.5 mm) and namokiMODS
+(pitched dauphine 8.5 / 12.5 / 12.5, MarineMaster style 9 / 11.5 / 12.5).
+
 **A9. Sampling.** `main.c` compiled with 1-segment stems and N connector
 segments; stem samples inserted in Python along the straight stems (checked
 pixel-identical to `main.c` at today's counts, 720 of 720 minutes on both
@@ -502,9 +547,17 @@ against plain rounding over the clock. Crops: hour tip at 7x (10:10, 03:00, 07:2
 (10:10, 01:13, 08:20, 05:37, 11:47), hour tip with and without the tie rule
 (03:00, 06:00, 09:00, 12:00, 10:10).
 
-**A8. Hand-length research.** Sources: Esslinger, "How to determine what clock
-hand size to use"; Quill & Pad, "The secret to good watch design: the art of
-proportion" (2023-12-02); Tutkit, "Watch design: designing the dial"; Facer
-community, "Hands sizes ratio"; Klockit clock hands; hand sets from Lucius
-Atelier (sword, hour / minute / second 8 / 12 / 12.5 mm) and namokiMODS
-(pitched dauphine 8.5 / 12.5 / 12.5, MarineMaster style 9 / 11.5 / 12.5).
+**A10. Minute end.** `main.c`'s centerline at weight 6 (emery) and 8 (gabbro),
+minute tip t = 1, 3, 5 (6 on gabbro); widths and polygon in Python: the point
+(collapse), a flat cut (no collapse), the flat cut with a smoothstep release
+over the last t / 3 of arc (release samples at 1 px spacing), and pronged ends
+built in the stroke's frame at the tip over t of arc (two prongs: across +1,
+0.4, 0, -0.45, -1 at depths 0.35, 0, 0.85, 0.15, 0.55 of t; three prongs: across
++1 to -1 in sixths at depths 0.55, 0, 0.8, 0.1, 0.75, 0.25, 0.9), the core
+ending at the prongs' base. Crops at 6x and 2x around the minute tip at 10:10,
+01:50, 03:00, 07:20, 05:37.
+
+**A11. Settings ranges.** `main.c` compiled with `HOUR_BODY_WIDTH` 5, 6, 8, 10,
+12, 15 (emery) and 6, 8, 10, 13, 16, 20 (gabbro), and with `MINUTE_TIP_WIDTH` 1
+to 5 (emery, weight 6) and 1 to 6 (gabbro, weight 8): the face at 1:1 at 10:10
+and 01:50, the centre at 3x at 12:04 and 10:10.

@@ -11,16 +11,19 @@ docs/stroke-design.md specifies:
 
       w = MINUTE_TIP_WIDTH + (HOUR_BODY_WIDTH - MINUTE_TIP_WIDTH) (1 - u)^2
 
-  with u running 0 at the end of the swell to 1 at the minute tip.
+  with u running 0 at the end of the swell to 1 where the release starts.
+  Over the release, the last MINUTE_RELEASE_RATIO * MINUTE_TIP_WIDTH of arc,
+  a smoothstep closes the width to a point; a 1 px minute tip has none.
 - Sampling (section 6): the swell in ceil(swell / MINIMUM_SAMPLE_SPACING)
   equal segments, one segment for the rest of the hour stem, the connector in
   ceil(sqrt(CONNECTOR_ERROR_COEFFICIENT * R / EDGE_TOLERANCE)) segments, the
-  minute stem in one.
+  minute stem in one up to the release, the release like the swell.
 - Rounding (section 6): outline vertices halfway between two pixels go to the
   one nearer their centerline sample.
 
 This evaluates that specification in Python over all 720 minutes on emery and
-gabbro and requires main.c to agree: the sample count and the swell spacing
+gabbro, and again with the minute tip at 3 and 5 px so the release is
+exercised, and requires main.c to agree: the sample count and the swell spacing
 exactly, the widths to within float32 rounding, and the drawing pixel for
 pixel (the Python widths, offset and rounded through polygon.py and drawn by
 the firmware rasterizer, must give the framebuffer main.c gives).
@@ -43,10 +46,12 @@ import raster
 TOLERANCE_PX = 1e-4
 
 NAMES = ("HOUR_BODY_WIDTH", "MINUTE_TIP_WIDTH", "HOUR_TIP_RATIO",
-         "HOUR_SWELL_RATIO", "OUTLINE_WIDTH_COMPENSATION", "VECTOR_EPSILON",
+         "HOUR_SWELL_RATIO", "MINUTE_RELEASE_RATIO",
+         "OUTLINE_WIDTH_COMPENSATION", "VECTOR_EPSILON",
          "EDGE_TOLERANCE", "MINIMUM_SAMPLE_SPACING",
          "CONNECTOR_ERROR_COEFFICIENT", "CONNECTOR_SEGMENTS_MIN",
-         "CONNECTOR_SEGMENTS_MAX", "HOUR_SWELL_SEGMENTS_MAX")
+         "CONNECTOR_SEGMENTS_MAX", "HOUR_SWELL_SEGMENTS_MAX",
+         "MINUTE_RELEASE_SEGMENTS_MAX")
 
 
 def constants():
@@ -70,22 +75,35 @@ def smooth_unit(p):
     return p * p * (3.0 - 2.0 * p)
 
 
+def release_length(k):
+    t = k["MINUTE_TIP_WIDTH"]
+    if t > k["OUTLINE_WIDTH_COMPENSATION"] + k["VECTOR_EPSILON"]:
+        return k["MINUTE_RELEASE_RATIO"] * t
+    return 0.0
+
+
 def stroke_widths(arc, k):
     """The designed stroke width at each sample, from its arc length."""
     total = arc[-1]
     body = k["HOUR_BODY_WIDTH"]
+    t = k["MINUTE_TIP_WIDTH"]
     swell_end = min(k["HOUR_SWELL_RATIO"] * body, total)
+    release_start = max(total - release_length(k), swell_end)
     tip = k["HOUR_TIP_RATIO"] * body
     widths = []
     for a in arc:
         if a <= swell_end:
-            t = a / swell_end if swell_end > k["VECTOR_EPSILON"] else 1.0
-            widths.append(tip + (body - tip) * smooth_unit(t))
+            s = a / swell_end if swell_end > k["VECTOR_EPSILON"] else 1.0
+            widths.append(tip + (body - tip) * smooth_unit(s))
+        elif a > release_start and total - release_start > k["VECTOR_EPSILON"]:
+            s = (a - release_start) / (total - release_start)
+            widths.append(t + (k["OUTLINE_WIDTH_COMPENSATION"] - t)
+                          * smooth_unit(s))
         else:
-            remaining = 1.0 - min(1.0, max(0.0, (a - swell_end)
-                                           / (total - swell_end)))
-            widths.append(k["MINUTE_TIP_WIDTH"] + (k["HOUR_BODY_WIDTH"]
-                          - k["MINUTE_TIP_WIDTH"]) * remaining * remaining)
+            span = release_start - swell_end
+            remaining = (1.0 - min(1.0, max(0.0, (a - swell_end) / span))
+                         if span > k["VECTOR_EPSILON"] else 0.0)
+            widths.append(t + (body - t) * remaining * remaining)
     return widths
 
 
@@ -97,16 +115,23 @@ def segment_counts(radius, k):
                                     / k["EDGE_TOLERANCE"]))
     connector = min(max(connector, int(k["CONNECTOR_SEGMENTS_MIN"])),
                     int(k["CONNECTOR_SEGMENTS_MAX"]))
-    return swell, swell_segments, connector
+    release = release_length(k)
+    release_segments = (min(max(1, math.ceil(release
+                                             / k["MINIMUM_SAMPLE_SPACING"])),
+                            int(k["MINUTE_RELEASE_SEGMENTS_MAX"]))
+                        if release > 0 else 0)
+    return swell, swell_segments, connector, release, release_segments
 
 
-def check_board(board, k):
+def check_board(board, k, overrides=None):
     width, height = raster.BOARDS[board][1:]
     radius = min(width, height) / 2.0
-    swell, swell_segments, connector = segment_counts(radius, k)
-    expected_points = 1 + swell_segments + 1 + connector + 1
+    swell, swell_segments, connector, release, release_segments = \
+        segment_counts(radius, k)
+    expected_points = (1 + swell_segments + 1 + connector + 1
+                       + release_segments)
     frames = raster.gather(times=[(h, m) for h in range(12) for m in range(60)],
-                           board=board)
+                           board=board, overrides=overrides)
     worst, worst_at, specs = 0.0, None, []
     bad_count = bad_spacing = 0
     for frame in frames:
@@ -116,6 +141,10 @@ def check_board(board, k):
         spacing = swell / swell_segments
         if any(abs(arc[i] - i * spacing) > 1e-3
                for i in range(swell_segments + 1)):
+            bad_spacing += 1
+        if release_segments and any(
+                abs(arc[-1 - i] - (arc[-1] - i * release / release_segments))
+                > 1e-3 for i in range(release_segments + 1)):
             bad_spacing += 1
         mine = [max(0.0, w - k["OUTLINE_WIDTH_COMPENSATION"])
                 for w in stroke_widths(arc, k)]
@@ -130,10 +159,11 @@ def check_board(board, k):
                       points[frame["pivot"]:]))
     identical = sum(a["buffer"] == b["buffer"] for a, b in
                     zip(raster.render_polygons(specs, board=board), frames))
-    print(f"{board} (R {radius:g}): {len(frames)} minutes")
+    print(f"{board} (R {radius:g}), minute tip {k['MINUTE_TIP_WIDTH']:g} px: "
+          f"{len(frames)} minutes")
     print(f"  samples: swell {swell_segments}, connector {connector}, "
-          f"{expected_points} in all; wrong count on {bad_count}, "
-          f"wrong swell spacing on {bad_spacing}")
+          f"release {release_segments}, {expected_points} in all; wrong count "
+          f"on {bad_count}, wrong swell or release spacing on {bad_spacing}")
     print(f"  worst width disagreement: {worst:.3e} px"
           + (f" at {worst_at[0] or 12:02d}:{worst_at[1]:02d}" if worst_at else ""))
     print(f"  pixel-identical frames:   {identical}/{len(frames)}")
@@ -144,7 +174,12 @@ def check_board(board, k):
 def main() -> int:
     k = constants()
     print("main.c's stroke against the design")
-    ok = all([check_board(board, k) for board in ("emery", "gabbro")])
+    results = [check_board(board, k) for board in ("emery", "gabbro")]
+    for tip in (3.0, 5.0):
+        varied = dict(k, MINUTE_TIP_WIDTH=tip)
+        results.append(check_board("emery", varied,
+                                   {"MINUTE_TIP_WIDTH": f"{tip:g}.0f"}))
+    ok = all(results)
     if not ok:
         print("FAIL: main.c does not draw the designed stroke")
         return 1
