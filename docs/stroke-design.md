@@ -17,20 +17,19 @@ each study well enough to rebuild it on the harness.
 
 | part | design |
 | --- | --- |
-| Hands | hour 0.60 R, minute 0.90 R (R = half the shorter screen side, 100 px on emery) |
+| Hands | minute 90% of R, hour 67% of the minute hand, by default (R = half the shorter screen side, 100 px on emery) |
 | Stems | straight radial runs: the outer 25% of the hour hand, 40% of the minute hand |
 | Connector | two minimum-bending cubic Hermite pieces joined at a pivot P |
 | Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
-| Width | hour tip 1/2 of the 6 px body, swelling to the body over 1/3 of the body's width of arc (2 px), then `w = 1 + 5 (1 - u)^2` to the 1 px minute tip; a wider minute tip ends in a short release to a point (5.7) |
+| Width | hour tip 1/2 of the body (stroke weight, 6 px on emery and 8 on gabbro by default), swelling to the body over 1/3 of the body's width of arc (2 px), then `w = t + (body - t)(1 - u)^2` to the minute tip t (1 px by default); a wider minute tip ends in a short release to a point (5.7) |
 | Sampling | the swell (and any minute release) at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
+| Settings | stroke weight, minute tip and both hand lengths, set from a Clay page on the phone (section 8) |
 | Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half; outline vertices halfway between pixels round toward the centerline |
 
 `C` is the watch centre; `u_h`, `u_m` are the unit radials to the inner stem
 ends; `r_h = 0.45 R` and `r_m = 0.54 R` are their radii; `d` is the angle
 between the hands; `u` runs along the arc from the end of the swell (0) to the
 minute tip (1).
-
-**Decided, not yet in `main.c`:** the settings and their ranges (section 8).
 
 **Open:** section 9.
 
@@ -400,7 +399,8 @@ built, minute ticks only, geometry cached on the time.
 
 ## 8. Settings
 
-**Chosen**, not yet built (a Clay page on the phone; values kept on the watch):
+**In `main.c`**, set from a Clay page on the phone (`src/pkjs`), kept on the
+watch, and pulled into range on arrival:
 
 | setting | emery | gabbro | step |
 | --- | --- | --- | --- |
@@ -433,8 +433,8 @@ Stem lengths stay fixed and are not exposed; their value is to be revisited.
 
 ## 9. Open
 
-- Build the settings in section 8 and the Clay page; decide the minute tip's
-  upper limit.
+- The settings page has not been built or tried with the SDK, in the emulator
+  or on a phone.
 - Revisit the fixed stem lengths.
 - The minute end: tune the release length; a slanted cut, or prongs from 5 px
   up, as alternatives (5.7).

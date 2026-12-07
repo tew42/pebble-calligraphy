@@ -43,6 +43,10 @@ BOARDS = {
     "gabbro": ("CONFIG_BOARD_QEMU_GABBRO", 260, 260),
 }
 
+# The SDK defines PBL_PLATFORM_<NAME> for the app; main.c picks its per-watch
+# settings defaults and limits from it.
+PLATFORM_MACROS = {"emery": "PBL_PLATFORM_EMERY", "gabbro": "PBL_PLATFORM_GABBRO"}
+
 # Vendored firmware, unmodified.
 VENDORED_SOURCES = [
     os.path.join(VENDOR, "fw", "applib", "graphics", f)
@@ -73,6 +77,7 @@ def cflags(board="emery"):
     macro, _, _ = BOARDS[board]
     return [
         f"-D{macro}=1",
+        f"-D{PLATFORM_MACROS[board]}=1",
         "-include", os.path.join(SHIM, "pebble_config.h"),
         "-I" + os.path.join(VENDOR, "fw"),
         "-I" + os.path.join(VENDOR, "fw", "applib", "graphics"),

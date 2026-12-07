@@ -59,7 +59,8 @@ changes with it.
 - `check_profile.py`: the designed sampling, width profile and outline
   rounding evaluated in Python against `main.c`'s sample counts and swell
   spacing (exact), widths (within float32) and drawing (pixel-identical), on
-  all 720 minutes on emery and gabbro.
+  all 720 minutes on emery and gabbro at their default settings, at wider
+  minute tips, and at the corners of each watch's settings range.
 - `check_c_build.py`: the geometry path compiles on its own; square roots and
   divisions per rebuild, desktop time, and a checksum.
 

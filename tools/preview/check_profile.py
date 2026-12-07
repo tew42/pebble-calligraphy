@@ -5,14 +5,14 @@
 
 docs/stroke-design.md specifies:
 
-- Width (section 5): the hour tip is HOUR_TIP_RATIO of HOUR_BODY_WIDTH; over
-  the first HOUR_SWELL_RATIO * body of arc it swells to the body (smoothstep),
-  then
+- Width (section 5): the hour tip is HOUR_TIP_RATIO of the stroke weight (the
+  body); over the first HOUR_SWELL_RATIO * body of arc it swells to the body
+  (smoothstep), then
 
-      w = MINUTE_TIP_WIDTH + (HOUR_BODY_WIDTH - MINUTE_TIP_WIDTH) (1 - u)^2
+      w = tip + (body - tip) (1 - u)^2
 
   with u running 0 at the end of the swell to 1 where the release starts.
-  Over the release, the last MINUTE_RELEASE_RATIO * MINUTE_TIP_WIDTH of arc,
+  Over the release, the last MINUTE_RELEASE_RATIO * tip of arc,
   a smoothstep closes the width to a point; a 1 px minute tip has none.
 - Sampling (section 6): the swell in ceil(swell / MINIMUM_SAMPLE_SPACING)
   equal segments, one segment for the rest of the hour stem, the connector in
@@ -22,8 +22,10 @@ docs/stroke-design.md specifies:
   one nearer their centerline sample.
 
 This evaluates that specification in Python over all 720 minutes on emery and
-gabbro, and again with the minute tip at 3 and 5 px so the release is
-exercised, and requires main.c to agree: the sample count and the swell spacing
+gabbro at their default settings, again with the minute tip at 3 and 5 px so
+the release is exercised, and at the corners of each watch's settings range
+(weight, minute tip and both hand lengths all at their maximum, then all at
+their minimum), and requires main.c to agree: the sample count and the swell spacing
 exactly, the widths to within float32 rounding, and the drawing pixel for
 pixel (the Python widths, offset and rounded through polygon.py and drawn by
 the firmware rasterizer, must give the framebuffer main.c gives).
@@ -45,7 +47,8 @@ import raster
 #: float32 in the C against float64 here, over widths of order 6 px.
 TOLERANCE_PX = 1e-4
 
-NAMES = ("HOUR_BODY_WIDTH", "MINUTE_TIP_WIDTH", "HOUR_TIP_RATIO",
+NAMES = ("STROKE_WEIGHT_DEFAULT_EMERY", "STROKE_WEIGHT_DEFAULT_GABBRO",
+         "MINUTE_TIP_HALF_PX_DEFAULT", "HOUR_TIP_RATIO",
          "HOUR_SWELL_RATIO", "MINUTE_RELEASE_RATIO",
          "OUTLINE_WIDTH_COMPENSATION", "VECTOR_EPSILON",
          "EDGE_TOLERANCE", "MINIMUM_SAMPLE_SPACING",
@@ -73,6 +76,15 @@ def constants():
 def smooth_unit(p):
     p = min(1.0, max(0.0, p))
     return p * p * (3.0 - 2.0 * p)
+
+
+def for_board(k, board):
+    """The design constants as one watch sees them: its default stroke weight
+    and the minute tip in pixels."""
+    k = dict(k)
+    k["HOUR_BODY_WIDTH"] = k["STROKE_WEIGHT_DEFAULT_" + board.upper()]
+    k["MINUTE_TIP_WIDTH"] = 0.5 * k["MINUTE_TIP_HALF_PX_DEFAULT"]
+    return k
 
 
 def release_length(k):
@@ -174,11 +186,25 @@ def check_board(board, k, overrides=None):
 def main() -> int:
     k = constants()
     print("main.c's stroke against the design")
-    results = [check_board(board, k) for board in ("emery", "gabbro")]
-    for tip in (3.0, 5.0):
-        varied = dict(k, MINUTE_TIP_WIDTH=tip)
+    results = [check_board(board, for_board(k, board))
+               for board in ("emery", "gabbro")]
+    for half_px in (6, 10):
+        varied = for_board(dict(k, MINUTE_TIP_HALF_PX_DEFAULT=half_px), "emery")
         results.append(check_board("emery", varied,
-                                   {"MINUTE_TIP_WIDTH": f"{tip:g}.0f"}))
+                                   {"MINUTE_TIP_HALF_PX_DEFAULT": str(half_px)}))
+    for board, weight, half_px, minute, hour in (
+            ("emery", 15, 10, 95, 80), ("emery", 5, 2, 80, 60),
+            ("gabbro", 20, 12, 95, 80), ("gabbro", 6, 2, 80, 60)):
+        name = "STROKE_WEIGHT_DEFAULT_" + board.upper()
+        varied = for_board(dict(k, **{name: weight,
+                                      "MINUTE_TIP_HALF_PX_DEFAULT": half_px}),
+                           board)
+        print(f"  (corner: weight {weight}, minute hand {minute}%, "
+              f"hour hand {hour}% of it)")
+        results.append(check_board(board, varied, {
+            name: str(weight), "MINUTE_TIP_HALF_PX_DEFAULT": str(half_px),
+            "MINUTE_LENGTH_PERCENT_DEFAULT": str(minute),
+            "HOUR_LENGTH_PERCENT_DEFAULT": str(hour)}))
     ok = all(results)
     if not ok:
         print("FAIL: main.c does not draw the designed stroke")
