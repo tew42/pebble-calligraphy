@@ -8,9 +8,8 @@ stroke) and how it is drawn. For each topic it gives what was considered, how
 it was studied, and what was decided.
 
 It lives on the `tools` branch next to the harness that produced it
-(`tools/preview`). The study scripts have been retired; Appendix A specifies
-each study well enough to rebuild it on the harness, and Appendix B keeps the
-connector-family tables.
+(`tools/preview`). The study scripts have been retired; the appendix specifies
+each study well enough to rebuild it on the harness.
 
 ## 1. Current design
 
@@ -169,6 +168,21 @@ is nonetheless the curve later derived, within 1-4% out to d = 105.
   gains nothing when the stems are equal (0.73 px less shortfall than F3 on
   current stems, 2.0 on strong-asym); F6 reaches the depth everywhere without
   it.
+
+The families side by side (A4), on current stems with the range over all six
+stem configurations in brackets. F2-F4 were asked for D1's depth; F2 and F3
+run out of stem and fall short of it at d = 90. Every family is exactly on the
+centre at overlap in every configuration.
+
+| family | worst reverse turn (deg) | k at the stem junctions, of peak | positions where k changes sign | depth at d = 90 (px) |
+| --- | --- | --- | --- | --- |
+| C0 old rule | 1.93 (0.98-5.41) | 0.46 (0.45-1.00) | 59% (12-84%) | 12.61 (12.61 in all) |
+| C1 | 6.55 (6.52-7.46) | 1.00 (1.00 in all) | 61% (58-72%) | 17.36 (9.64-22.67) |
+| D1 | 1.91 (1.68-6.03) | 0.82 (0.77-1.00) | 36% (19-82%) | 13.18 (7.32-16.40) |
+| F1 Beta | 0 | 0 | 0% | 13.16 (7.31-16.37) |
+| F2 trapezoid | 0 | 0 | 0% | 10.12 (5.62-12.59) |
+| F3 raised cosine | 0 | 0 | 0% | 8.59 (4.77-10.69) |
+| F4 line-arc-line | 0 | 0 | 0% | 13.18 (7.32-16.40) |
 
 ### 4.5 Decision
 
@@ -354,7 +368,7 @@ divisions inside them**; all storage static (about 1.2 KB), no allocation, one
 - The current `main.c` has not yet been built with the Pebble SDK or run in the
   emulator.
 
-## Appendix A. Study specifications
+## Appendix. Study specifications
 
 Enough to rebuild each study on the harness: `extract.build` compiles `main.c`
 with `#define` overrides or text patches, `raster.gather` draws it with the
@@ -396,7 +410,7 @@ A1: tangent lengths `min(r_h, e)`, `min(r_m, e)`, hump skewed to join them.
 12:07, 12:12, 03:00, 10:10, 03:49, zooms at 12:01-12:08; signed k against arc
 length, 400 samples.
 
-**A4. Connector families (Appendix B).** C0, C1, D1, F1, and F2-F4 at D1's
+**A4. Connector families (table in 4.4).** C0, C1, D1, F1, and F2-F4 at D1's
 depth, over the clock in six stem configurations: worst reverse turn, k at the
 junctions as a fraction of the peak, share of positions where k changes sign,
 depth at overlap and at quadrature. F1 sampled rather than swept.
@@ -439,84 +453,3 @@ proportion" (2023-12-02); Tutkit, "Watch design: designing the dial"; Facer
 community, "Hands sizes ratio"; Klockit clock hands; hand sets from Lucius
 Atelier (sword, hour / minute / second 8 / 12 / 12.5 mm) and namokiMODS
 (pitched dauphine 8.5 / 12.5 / 12.5, MarineMaster style 9 / 11.5 / 12.5).
-
-## Appendix B. Connector families measured
-
-Generated, before its script was retired, over all 720 hand positions and all
-six stem configurations; the method is study A4. Static from here
-on.
-
-`rev` = worst reverse turn in the drawn line, degrees (0 = never swerves).  `k(end)` = curvature at the stem junctions as a fraction of that connector's peak (0 = meets the straight stem with no curvature step).  `swerve` = share of hand positions at which k changes sign anywhere.  `overlap` = depth at exact overlap, which the spec caps at 2 px.  `d=90` = depth at quadrature, which the spec wants clearly non-zero.
-
-### stems: current: r_h=0.45R r_m=0.54R (stem ratios 0.250/0.400)
-
-| family | rev | k(end) | swerve | overlap | d=90 |
-|---|---|---|---|---|---|
-| C0 cubic (current) | 1.93 | 0.459 | 59% | 0.00 | 12.61 |
-| C1 cubic | 6.55 | 1.000 | 61% | 0.00 | 17.36 |
-| D1 cubic | 1.91 | 0.820 | 36% | 0.00 | 13.18 |
-| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 13.16 |
-| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 10.12 |
-| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 8.59 |
-| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 13.18 |
-
-### stems: strong-asym: r_h=0.30R r_m=0.70R (stem ratios 0.500/0.222)
-
-| family | rev | k(end) | swerve | overlap | d=90 |
-|---|---|---|---|---|---|
-| C0 cubic (current) | 5.41 | 1.000 | 84% | 0.00 | 12.61 |
-| C1 cubic | 7.46 | 1.000 | 72% | 0.00 | 14.85 |
-| D1 cubic | 6.03 | 0.846 | 82% | 0.00 | 8.79 |
-| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 8.77 |
-| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 6.75 |
-| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 5.73 |
-| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 8.79 |
-
-### stems: short: r_h=0.25R r_m=0.30R (stem ratios 0.583/0.667)
-
-| family | rev | k(end) | swerve | overlap | d=90 |
-|---|---|---|---|---|---|
-| C0 cubic (current) | 0.98 | 1.000 | 12% | 0.00 | 12.61 |
-| C1 cubic | 6.55 | 1.000 | 61% | 0.00 | 9.64 |
-| D1 cubic | 1.91 | 0.820 | 36% | 0.00 | 7.32 |
-| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 7.31 |
-| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 5.62 |
-| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 4.77 |
-| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 7.32 |
-
-### stems: long: r_h=0.56R r_m=0.75R (stem ratios 0.067/0.167)
-
-| family | rev | k(end) | swerve | overlap | d=90 |
-|---|---|---|---|---|---|
-| C0 cubic (current) | 2.83 | 0.473 | 83% | 0.00 | 12.61 |
-| C1 cubic | 6.61 | 1.000 | 63% | 0.00 | 22.67 |
-| D1 cubic | 2.12 | 0.772 | 47% | 0.00 | 16.40 |
-| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 16.37 |
-| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 12.59 |
-| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 10.69 |
-| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 16.40 |
-
-### stems: symmetric: r_h=0.50R r_m=0.50R (stem ratios 0.167/0.444)
-
-| family | rev | k(end) | swerve | overlap | d=90 |
-|---|---|---|---|---|---|
-| C0 cubic (current) | 1.92 | 0.452 | 41% | 0.00 | 12.61 |
-| C1 cubic | 6.52 | 1.000 | 58% | 0.00 | 17.68 |
-| D1 cubic | 1.68 | 1.000 | 19% | 0.00 | 14.64 |
-| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 14.62 |
-| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 11.24 |
-| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 9.54 |
-| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 14.64 |
-
-### stems: swapped: r_h=0.54R r_m=0.45R (stem ratios 0.100/0.500)
-
-| family | rev | k(end) | swerve | overlap | d=90 |
-|---|---|---|---|---|---|
-| C0 cubic (current) | 1.93 | 0.459 | 59% | 0.00 | 12.61 |
-| C1 cubic | 6.55 | 1.000 | 61% | 0.00 | 17.36 |
-| D1 cubic | 1.91 | 0.820 | 35% | 0.00 | 13.18 |
-| F1 Beta | 0.00 | 0.000 | 0% | 0.00 | 13.16 |
-| F2 trapezoid | 0.00 | 0.000 | 0% | 0.00 | 10.12 |
-| F3 raised cosine | 0.00 | 0.000 | 0% | 0.00 | 8.59 |
-| F4 constant | 0.00 | 0.000 | 0% | 0.00 | 13.18 |
-
