@@ -29,31 +29,39 @@
 #define DRAW_ANTIALIASED_OUTLINE 1
 #define DRAW_MINUTE_PIXEL_CORE 1
 
-#define HOUR_STEM_SEGMENTS 8
-#define CONNECTOR_SEGMENTS 30
-#define MINUTE_STEM_SEGMENTS 10
+/*
+ * Sampling.  Each piece of the stroke gets the fewest segments that keep the
+ * drawn edge within EDGE_TOLERANCE of the true edge, with samples no closer
+ * than MINIMUM_SAMPLE_SPACING (closer vertices round onto the same pixels and
+ * the outline draws stray spurs):
+ *
+ *   hour swell     ceil(swell length / MINIMUM_SAMPLE_SPACING)
+ *   rest of a stem 1 (the width varies too slowly to need more)
+ *   connector      ceil(sqrt(CONNECTOR_ERROR_COEFFICIENT * radius /
+ *                            EDGE_TOLERANCE)), 21 on emery, 24 on gabbro
+ *
+ * The counts depend only on the face radius and the body width, so they are
+ * fixed for a given display; the arrays are sized for the largest.
+ */
+#define EDGE_TOLERANCE 0.25f
+#define MINIMUM_SAMPLE_SPACING 1.0f
+#define CONNECTOR_ERROR_COEFFICIENT 1.04f
 
-#if HOUR_STEM_SEGMENTS < 1
-#error HOUR_STEM_SEGMENTS must be at least 1
-#endif
+#define HOUR_SWELL_SEGMENTS_MAX 8
+#define CONNECTOR_SEGMENTS_MIN 4
+#define CONNECTOR_SEGMENTS_MAX 32
 
-#if MINUTE_STEM_SEGMENTS < 1
-#error MINUTE_STEM_SEGMENTS must be at least 1
-#endif
+/* Hour tip, swell samples, the rest of the hour stem, the connector, and the
+   minute stem as one segment. */
+#define CENTERLINE_POINT_CAPACITY \
+  (1 + HOUR_SWELL_SEGMENTS_MAX + 1 + \
+   CONNECTOR_SEGMENTS_MAX + 1)
 
-#if CONNECTOR_SEGMENTS < 4
-#error CONNECTOR_SEGMENTS must be at least 4
-#endif
+#define POLYGON_POINT_CAPACITY \
+  (CENTERLINE_POINT_CAPACITY * 2)
 
-#define CENTERLINE_POINT_COUNT \
-  (HOUR_STEM_SEGMENTS + CONNECTOR_SEGMENTS + \
-   MINUTE_STEM_SEGMENTS + 1)
-
-#define POLYGON_POINT_COUNT \
-  (CENTERLINE_POINT_COUNT * 2)
-
-#if CENTERLINE_POINT_COUNT > 255
-#error CENTERLINE_POINT_COUNT must fit in uint8_t
+#if CENTERLINE_POINT_CAPACITY > 255
+#error CENTERLINE_POINT_CAPACITY must fit in uint8_t
 #endif
 
 #define HOUR_LENGTH_RATIO 0.60f
@@ -62,11 +70,13 @@
 #define HOUR_STEM_RATIO 0.25f
 #define MINUTE_STEM_RATIO 0.4f
 
-#define HOUR_TIP_WIDTH 3.0f
 #define HOUR_BODY_WIDTH 6.0f
 #define MINUTE_TIP_WIDTH 1.0f
 
-#define HOUR_SWELL_POSITION 0.05f
+/* The hour tip and the swell up to the body scale with the body width, so the
+   tip is the same shape at every width. */
+#define HOUR_TIP_RATIO 0.5f
+#define HOUR_SWELL_RATIO (1.0f / 3.0f)
 
 #if DRAW_ANTIALIASED_OUTLINE
 #define OUTLINE_WIDTH_COMPENSATION 1.0f
@@ -75,6 +85,7 @@
 #endif
 
 #define VECTOR_EPSILON 0.0001f
+#define ROUNDING_TIE_TOLERANCE 0.0001f
 #define SOLVER_EPSILON 0.00001f
 #define MIN_PARAMETER_LENGTH 0.001f
 #define SOLVER_REGULARIZATION 0.0001f
@@ -143,15 +154,16 @@ static struct tm s_current_time;
 static int32_t s_debug_offset_minutes;
 #endif
 
-static Vec2 s_centerline[CENTERLINE_POINT_COUNT];
-static float s_cumulative_length[CENTERLINE_POINT_COUNT];
-static GPoint s_polygon_points[POLYGON_POINT_COUNT];
+static Vec2 s_centerline[CENTERLINE_POINT_CAPACITY];
+static float s_cumulative_length[CENTERLINE_POINT_CAPACITY];
+static GPoint s_polygon_points[POLYGON_POINT_CAPACITY];
+static uint8_t s_centerline_point_count;
 
 static GeometryState s_geometry_state;
 static SolverWorkspace s_solver_workspace;
 
 static GPathInfo s_path_info = {
-  .num_points = POLYGON_POINT_COUNT,
+  .num_points = 0,
   .points = s_polygon_points
 };
 
@@ -325,6 +337,89 @@ static GPoint vec2_to_gpoint(Vec2 point) {
   return GPoint(
     round_coordinate(point.x),
     round_coordinate(point.y)
+  );
+}
+
+/*
+ * Rounds like round_coordinate, except that a value halfway between two pixels
+ * goes to the one nearer `reference`.  Used for the stroke outline with the
+ * centerline as the reference: when a hand lies along an axis its centerline
+ * sits on whole pixels, an even width puts both edges exactly on .5, and
+ * rounding half away from zero would move both edges the same way, leaving
+ * the stroke one pixel heavier on one side.
+ */
+static int16_t round_coordinate_toward(
+    float value,
+    float reference
+) {
+  const int16_t nearest =
+    round_coordinate(value);
+
+  const float offset =
+    value - (float)nearest;
+
+  if (
+    absolute_float(
+      absolute_float(offset) - 0.5f
+    ) >= ROUNDING_TIE_TOLERANCE
+  ) {
+    return nearest;
+  }
+
+  const int16_t other =
+    offset > 0.0f
+      ? (int16_t)(nearest + 1)
+      : (int16_t)(nearest - 1);
+
+  return absolute_float((float)other - reference) <
+         absolute_float((float)nearest - reference)
+    ? other
+    : nearest;
+}
+
+static GPoint vec2_to_gpoint_toward(
+    Vec2 point,
+    Vec2 reference
+) {
+  return GPoint(
+    round_coordinate_toward(point.x, reference.x),
+    round_coordinate_toward(point.y, reference.y)
+  );
+}
+
+/* The smallest integer not below a non-negative value. */
+static int ceiling_count(float value) {
+  int count =
+    (int)value;
+
+  if ((float)count < value) {
+    ++count;
+  }
+
+  return count;
+}
+
+static int clamp_int(int value, int minimum, int maximum) {
+  return value < minimum
+    ? minimum
+    : (value > maximum ? maximum : value);
+}
+
+static float hour_swell_length(void) {
+  return HOUR_SWELL_RATIO * HOUR_BODY_WIDTH;
+}
+
+static int connector_segment_count(float maximum_radius) {
+  return clamp_int(
+    ceiling_count(
+      square_root_float(
+        CONNECTOR_ERROR_COEFFICIENT *
+        maximum_radius /
+        EDGE_TOLERANCE
+      )
+    ),
+    CONNECTOR_SEGMENTS_MIN,
+    CONNECTOR_SEGMENTS_MAX
   );
 }
 
@@ -1061,6 +1156,87 @@ static void fill_line_samples(
   }
 }
 
+/*
+ * The hour stem from its tip inward: samples about MINIMUM_SAMPLE_SPACING apart
+ * across the swell, where the width changes fast, then one segment to the
+ * connector point.  Returns the index of the connector point.
+ */
+static int fill_hour_stem_samples(
+    Vec2 hour_point,
+    Vec2 hour_connector_point
+) {
+  const float stem_length =
+    distance_between(
+      hour_point,
+      hour_connector_point
+    );
+
+  if (stem_length < VECTOR_EPSILON) {
+    s_centerline[0] =
+      hour_point;
+    s_centerline[1] =
+      hour_connector_point;
+    return 1;
+  }
+
+  float swell_length =
+    hour_swell_length();
+
+  if (swell_length > stem_length) {
+    swell_length =
+      stem_length;
+  }
+
+  const int swell_segments =
+    clamp_int(
+      ceiling_count(
+        swell_length /
+        MINIMUM_SAMPLE_SPACING
+      ),
+      1,
+      HOUR_SWELL_SEGMENTS_MAX
+    );
+
+  const float step =
+    swell_length /
+    (float)swell_segments /
+    stem_length;
+
+  for (
+      int index = 0;
+      index <= swell_segments;
+      ++index
+  ) {
+    const float amount =
+      step * (float)index;
+
+    s_centerline[index] =
+      make_vec2(
+        interpolate_float(
+          hour_point.x,
+          hour_connector_point.x,
+          amount
+        ),
+        interpolate_float(
+          hour_point.y,
+          hour_connector_point.y,
+          amount
+        )
+      );
+  }
+
+  if (stem_length - swell_length < VECTOR_EPSILON) {
+    s_centerline[swell_segments] =
+      hour_connector_point;
+    return swell_segments;
+  }
+
+  s_centerline[swell_segments + 1] =
+    hour_connector_point;
+
+  return swell_segments + 1;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Centerline                                                                */
 /* ------------------------------------------------------------------------- */
@@ -1072,8 +1248,7 @@ static CenterlineResult build_centerline(
     int32_t minute_angle
 ) {
   CenterlineResult result = {
-    .pivot_index =
-      (uint8_t)(CENTERLINE_POINT_COUNT / 2)
+    .pivot_index = 0
   };
 
   const float hour_length =
@@ -1147,12 +1322,22 @@ static CenterlineResult build_centerline(
       minute_connector_point
     );
 
+  const int connector_segments =
+    connector_segment_count(maximum_radius);
+
   const int connector_first_index =
-    HOUR_STEM_SEGMENTS;
+    fill_hour_stem_samples(
+      hour_point,
+      hour_connector_point
+    );
 
   const int connector_last_index =
-    HOUR_STEM_SEGMENTS +
-    CONNECTOR_SEGMENTS;
+    connector_first_index +
+    connector_segments;
+
+  /* The minute stem is one straight segment. */
+  s_centerline_point_count =
+    (uint8_t)(connector_last_index + 2);
 
   const float hour_span =
     distance_between(
@@ -1187,7 +1372,7 @@ static CenterlineResult build_centerline(
   int guide_index =
     connector_first_index +
     (int)(
-      CONNECTOR_SEGMENTS *
+      connector_segments *
       hour_fraction +
       0.5f
     );
@@ -1227,15 +1412,8 @@ static CenterlineResult build_centerline(
   );
 
   fill_line_samples(
-    0,
-    connector_first_index,
-    hour_point,
-    hour_connector_point
-  );
-
-  fill_line_samples(
     connector_last_index,
-    CENTERLINE_POINT_COUNT - 1,
+    connector_last_index + 1,
     minute_connector_point,
     minute_point
   );
@@ -1273,7 +1451,7 @@ static void update_cumulative_lengths(void) {
 
   for (
       int index = 1;
-      index < CENTERLINE_POINT_COUNT;
+      index < s_centerline_point_count;
       ++index
   ) {
     s_cumulative_length[index] =
@@ -1290,8 +1468,9 @@ static void update_cumulative_lengths(void) {
 /* ------------------------------------------------------------------------- */
 
 /*
- * After a short swell at the hour tip, the width falls from HOUR_BODY_WIDTH to
- * MINUTE_TIP_WIDTH as the square of the arc still to go:
+ * The hour tip is HOUR_TIP_RATIO of the body.  Over the first
+ * HOUR_SWELL_RATIO * body of arc the width swells to HOUR_BODY_WIDTH, then
+ * falls to MINUTE_TIP_WIDTH as the square of the arc still to go:
  *
  *   w = tip + (body - tip) (1 - u)^2,   u = 0 where the swell ends, 1 at the tip
  *
@@ -1302,41 +1481,49 @@ static void update_cumulative_lengths(void) {
  * section 5) has the alternatives that were rendered and why this one was kept.
  */
 static float calculate_stroke_width(
-    float position,
-    float pivot_position
+    float arc_length,
+    float total_length
 ) {
-  const float swell_end =
-    HOUR_SWELL_POSITION *
-    pivot_position;
+  float swell_end =
+    hour_swell_length();
 
-  if (position <= swell_end) {
+  if (swell_end > total_length) {
+    swell_end =
+      total_length;
+  }
+
+  if (arc_length <= swell_end) {
     const float swell_position =
       swell_end > VECTOR_EPSILON
-        ? position /
+        ? arc_length /
           swell_end
         : 1.0f;
 
     return interpolate_float(
-      HOUR_TIP_WIDTH,
+      HOUR_TIP_RATIO *
+      HOUR_BODY_WIDTH,
       HOUR_BODY_WIDTH,
       smooth_unit(swell_position)
     );
   }
 
+  const float taper_length =
+    total_length -
+    swell_end;
+
   const float remaining =
-    1.0f -
-    clamp_float(
-      (
-        position -
-        swell_end
-      ) /
-      (
-        1.0f -
-        swell_end
-      ),
-      0.0f,
-      1.0f
-    );
+    taper_length > VECTOR_EPSILON
+      ? 1.0f -
+        clamp_float(
+          (
+            arc_length -
+            swell_end
+          ) /
+          taper_length,
+          0.0f,
+          1.0f
+        )
+      : 0.0f;
 
   return MINUTE_TIP_WIDTH +
     (
@@ -1359,10 +1546,13 @@ static Vec2 calculate_centerline_tangent(int index) {
     );
   }
 
-  if (index >= CENTERLINE_POINT_COUNT - 1) {
+  const int last_index =
+    s_centerline_point_count - 1;
+
+  if (index >= last_index) {
     return direction_between(
-      s_centerline[CENTERLINE_POINT_COUNT - 2],
-      s_centerline[CENTERLINE_POINT_COUNT - 1]
+      s_centerline[last_index - 1],
+      s_centerline[last_index]
     );
   }
 
@@ -1436,42 +1626,29 @@ static Vec2 calculate_centerline_tangent(int index) {
   );
 }
 
-static void build_stroke_polygon(
-    uint8_t pivot_index
-) {
+static void build_stroke_polygon(void) {
   update_cumulative_lengths();
+
+  const int point_count =
+    s_centerline_point_count;
+
+  const int polygon_point_count =
+    point_count * 2;
 
   const float total_length =
     s_cumulative_length[
-      CENTERLINE_POINT_COUNT - 1
+      point_count - 1
     ];
-
-  const float pivot_length =
-    s_cumulative_length[pivot_index];
-
-  const bool has_length =
-    total_length > VECTOR_EPSILON;
-
-  const float pivot_position =
-    has_length
-      ? pivot_length / total_length
-      : 0.0f;
 
   for (
       int index = 0;
-      index < CENTERLINE_POINT_COUNT;
+      index < point_count;
       ++index
   ) {
-    const float position =
-      has_length
-        ? s_cumulative_length[index] /
-          total_length
-        : 0.0f;
-
     const float stroke_width =
       calculate_stroke_width(
-        position,
-        pivot_position
+        s_cumulative_length[index],
+        total_length
       );
 
     const float adjusted_width =
@@ -1514,26 +1691,32 @@ static void build_stroke_polygon(
       );
 
     s_polygon_points[index] =
-      vec2_to_gpoint(left);
+      vec2_to_gpoint_toward(
+        left,
+        s_centerline[index]
+      );
 
     s_polygon_points[
-      POLYGON_POINT_COUNT - 1 - index
-    ] = vec2_to_gpoint(right);
+      polygon_point_count - 1 - index
+    ] = vec2_to_gpoint_toward(
+      right,
+      s_centerline[index]
+    );
   }
 
   const GPoint minute_tip =
     vec2_to_gpoint(
       s_centerline[
-        CENTERLINE_POINT_COUNT - 1
+        point_count - 1
       ]
     );
 
   s_polygon_points[
-    CENTERLINE_POINT_COUNT - 1
+    point_count - 1
   ] = minute_tip;
 
   s_polygon_points[
-    CENTERLINE_POINT_COUNT
+    point_count
   ] = minute_tip;
 }
 
@@ -1584,9 +1767,17 @@ static bool rebuild_geometry(
       angles.minute
     );
 
-  build_stroke_polygon(
-    centerline_result.pivot_index
-  );
+  build_stroke_polygon();
+
+  /* The point count depends only on the face radius and the body width, so
+     this changes at most when they do. */
+  s_path_info.num_points =
+    (uint32_t)s_centerline_point_count * 2;
+
+  if (s_stroke_path) {
+    s_stroke_path->num_points =
+      s_path_info.num_points;
+  }
 
   s_geometry_state.bounds =
     bounds;
@@ -1652,7 +1843,7 @@ static void draw_minute_pixel_core(
     GContext *context,
     uint8_t pivot_index
 ) {
-  if (pivot_index >= CENTERLINE_POINT_COUNT) {
+  if (pivot_index >= s_centerline_point_count) {
     return;
   }
 
@@ -1678,7 +1869,7 @@ static void draw_minute_pixel_core(
 
   for (
       int index = pivot_index + 1;
-      index < CENTERLINE_POINT_COUNT;
+      index < s_centerline_point_count;
       ++index
   ) {
     const GPoint current =
@@ -1977,8 +2168,7 @@ static bool init(void) {
   s_geometry_state = (GeometryState) {
     .bounds = GRectZero,
     .time_key = 0,
-    .pivot_index =
-      (uint8_t)(CENTERLINE_POINT_COUNT / 2),
+    .pivot_index = 0,
     .valid = false
   };
 
