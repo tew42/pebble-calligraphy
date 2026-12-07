@@ -336,6 +336,16 @@ on both boards, at 6 and 12 px bodies, with tip 1/2 and swell 1/3:
   edge rounds independently, and the drawn weight jumps where neighbours round
   apart; a single segment gives an even line. The minute stem change moves 21k
   px over the clock on emery (25k on gabbro), the hour stem 16k (20k).
+- **Rounding ties make axis-aligned tips lopsided.** When a hand lies along an
+  axis its centerline sits on whole pixels, and an even stroke width puts both
+  polygon edges exactly on .5. `vec2_to_gpoint` rounds halves away from zero,
+  which on screen is always down and right, so one edge keeps its row and the
+  other gains one: a one-sided jog at 03:00, 06:00, 09:00, 12:00. The proposed
+  rule hits this at the swell's end, a sample whose width is exactly the body;
+  today's sampling hits it at the tip once the body is 12 px. **Proposed fix:**
+  break ties on polygon vertices toward the centerline. Symmetric by
+  construction; it changes 8-20 minutes over the clock per board and width
+  (60-140 px), and the axis-aligned tips draw clean and symmetric.
 - **The 1 px floor is real.** At 0.33 px spacing (45 hour-stem segments, the
   spacing the tip studies in 5.6 were drawn at) the rounded outline runs
   backwards on 257 of 720 minutes and draws stray pixels at the tip. The short
@@ -485,9 +495,12 @@ and 0.25 px), edges only where the hands are more than 30 degrees apart (45 at
 12 px) to avoid the fold; closest approach to the centre for d <= 15 against
 the reference; backward edges of the rounded outline against the centerline's
 direction; pixels against both uniform variants by kind; the noise floor as
-connector N against N +- 1. Crops: hour tip at 7x (10:10, 03:00, 07:20, 01:50,
+connector N against N +- 1. Rounding ties: polygon vertices with a fractional
+part within 1e-4 of .5 rounded to the integer nearer their centerline sample,
+against plain rounding over the clock. Crops: hour tip at 7x (10:10, 03:00, 07:20, 01:50,
 05:25), centre at 4x (12:01, 12:02, 12:04, 07:38, 10:10), minute stem at 6x
-(10:10, 01:13, 08:20, 05:37, 11:47).
+(10:10, 01:13, 08:20, 05:37, 11:47), hour tip with and without the tie rule
+(03:00, 06:00, 09:00, 12:00, 10:10).
 
 **A8. Hand-length research.** Sources: Esslinger, "How to determine what clock
 hand size to use"; Quill & Pad, "The secret to good watch design: the art of
