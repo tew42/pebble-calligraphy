@@ -1,7 +1,7 @@
 {
     "author": "Thomas Winkler",
     "dependencies": {
-        "pebble-clay": "^1.0.4"
+        "@rebble/clay": "^1.1.0"
     },
     "keywords": [
         "pebble-app"
@@ -31,7 +31,8 @@
         },
         "capabilities": [
             "configurable"
-        ]
+        ],
+        "usesPermissions": []
     },
     "version": "0.1.0"
 }
