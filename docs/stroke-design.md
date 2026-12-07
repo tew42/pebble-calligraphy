@@ -431,8 +431,9 @@ and the phone app's source:
 - **The drawing code** (fill, outline, lines, trigonometry) is the same as the
   copy in `tools/preview/vendor/pebbleos`, apart from two type widenings this
   watchface never reaches.
-- **The build.** The project still builds with waf, which the SDK now marks
-  deprecated in favour of CMake.
+- **The build** is CMake (`CMakeLists.txt`), the SDK's build system; waf,
+  which it deprecated, is gone. CMake builds apps as strict C99, which
+  `main.c` compiles cleanly.
 
 - **Hand lengths.** Convention (Esslinger's clock-hand guide; Quill & Pad on the
   Rolex Explorer I 36 mm): the minute hand reaches the minute track, the hour
