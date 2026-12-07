@@ -19,7 +19,7 @@ each study well enough to rebuild it on the harness.
 | --- | --- |
 | Hands | minute 90% of R, hour 67% of the minute hand, by default (R = half the shorter screen side, 100 px on emery) |
 | Stems | straight radial runs: the outer 25% of the hour hand, 40% of the minute hand |
-| Connector | two minimum-bending cubic Hermite pieces joined at a pivot P |
+| Connector | two cubic Hermite pieces joined at a pivot P, their tangents the closed-form minimum of the bending energy |
 | Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
 | Width | hour tip 1/2 of the body (stroke weight, 6 px on emery and 8 on gabbro by default), swelling to the body over 1/3 of the body's width of arc (2 px), then `w = t + (body - t)(1 - u)^2` to the minute tip t (1 px by default); a wider minute tip ends in a short release to a point (5.7) |
 | Sampling | the swell (and any minute release) at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
@@ -195,9 +195,13 @@ centre at overlap in every configuration.
   Written as `cos / (1 + sin)`, so it needs only square roots and has no 0/0 at
   opposition. `check_c_pivot.py` holds the C to the formula (worst 2.2e-4 px
   over the clock in six stem configurations).
-- **The minimum-bending solve and Hermite pieces were kept.** F6 is the
-  replacement if the reverse bend is ever judged worth removing; it would also
-  be cheaper than the two 4x4 solves.
+- **The minimum-bending Hermite pieces were kept.** F6 is the replacement if
+  the reverse bend is ever judged worth removing. The tangents were first a
+  regularised 4x4 Gauss-Jordan solve; eliminating the two end magnitudes
+  leaves a 2x2 system for the pivot tangent whose eigenvalues are at least
+  6/L1 + 6/L2, so it always solves, in closed form. It moves the centerline
+  at most 0.017 px against the regularised solve (the regularisation's own
+  effect), and the end tangents never fall below 1.0.
 - **Stem-ratio budget**, for keeping D1 if stems become settings:
   `3/5 <= r_m / r_h <= 5/3`. The reverse turn depends only on
   `|log(r_m / r_h)|` and is scale-invariant in degrees; at either end of the
@@ -382,11 +386,13 @@ at triple widths; kept.
 
 ## 7. Cost and code structure
 
-Per rebuild on emery (once a minute; `check_c_build.py`): **113 square roots,
-339 divisions inside them** (202 and 606 with the old sampling); all storage
-static (about 1 KB, sized for the largest sample count), no allocation, one
-`gpath` for the app's life with its point count set when the geometry is
-built, minute ticks only, geometry cached on the time.
+Per rebuild on emery (`check_c_build.py`): **107 square roots, 321 divisions
+inside them** (202 and 606 with the old sampling and solver). The geometry is
+rebuilt on every draw rather than cached: a draw comes once a minute (minute
+ticks only), and a cache with its keys and two rebuild paths cost more code
+than the rebuild costs time. All storage is static (about 1 KB, sized for the
+largest sample count), including the `GPath`, which is public and only points
+at the polygon array, so nothing is allocated.
 
 - `square_root_float`'s three Newton steps reach float precision (8.9e-8
   relative); two would be 13 times too coarse, four gain nothing.
@@ -396,6 +402,17 @@ built, minute ticks only, geometry cached on the time.
   of self-contained functions. One of that function's guards is load-bearing:
   the incoming and outgoing directions cancel exactly once a cycle, at 12:00 on
   the pivot sample.
+- A critical review for minimalism and robustness (an independent reader and
+  a full read, December 2026) found no geometry bug: overlap, opposition and
+  every corner of both watches' settings ranges build without a solver
+  fallback, an invalid number or a segment shorter than 0.015 px. It removed
+  guards that cannot fire, the drawing calls that repeat the context's
+  defaults, the outline and core compile switches, and the one-argument-per-
+  line formatting: `main.c` went from 2641 lines to 734. Everything except the
+  solver and pivot rewrite draws identically over all 720 minutes at the
+  defaults, wider minute tips and the settings corners on both watches. The
+  debug time controls stay, behind the CMake option `CALLIGRAPHY_DEBUG_TIME`,
+  which refuses to build a watchface.
 
 ## 8. Settings
 
@@ -411,8 +428,15 @@ watch, and pulled into range on arrival:
 
 Stem lengths stay fixed and are not exposed; their value is to be revisited.
 
+Quick View (the timeline peek on emery) covers the lower part of the face and
+the stroke is drawn underneath it, unchanged: that overlap is more consistent
+with the design than shrinking the face into the uncovered area.
+
 The page is `@rebble/clay` (the maintained fork; the original `pebble-clay`
-has no gabbro build). It is generated on the phone with everything inline and
+has no gabbro build). Clay keeps one saved set per phone, shared by every
+watch, so the page pulls the saved weight and minute tip into the configured
+watch's range before it opens; every setting reaches the watch as a 32-bit
+integer. It is generated on the phone with everything inline and
 its result reaches the watch by AppMessage, so the app declares no permissions
 (`usesPermissions: []`) and only the `configurable` capability, with
 `manifestVersion: 2` stated: the phone app ignores the permission list of a
@@ -425,8 +449,9 @@ and the phone app's source:
   for this app that is expected.
 - **The OS calls.** `PBL_PLATFORM_GABBRO` and `PBL_PLATFORM_EMERY` are the
   SDK's macros. Every OS call the watchface makes is exported for both
-  watches, none deprecated. `GPath` is public, and `gpath_create` keeps the
-  caller's points (so setting `num_points` after creation is supported).
+  watches, none deprecated. `GPath` is public, its layout frozen, and it only
+  points at the caller's points, so a static `GPath` whose `num_points` is set
+  per build is supported.
   `app_message_open(128, 64)` is within limits.
 - **The drawing code** (fill, outline, lines, trigonometry) is the same as the
   copy in `tools/preview/vendor/pebbleos`, apart from two type widenings this

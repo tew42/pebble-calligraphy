@@ -16,7 +16,7 @@ distances from the centre and delta the angle between them,
     P = C + s unit(u_h + u_m)              (P = C when the hands are opposed)
 
 Needs a C compiler, which nothing else here does, so it is a separate script
-rather than part of test_harness.py.
+rather than folded into another check.
 """
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ MAIN_C = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 #: Lifted verbatim, in dependency order.
 WANTED = (
-    "static float clamp_float(",
     "static float square_root_float(",
     "static Vec2 make_vec2(",
     "static Vec2 add_vec2(",
@@ -94,7 +93,8 @@ int main(void) {
   float cx, cy, ax, ay, bx, by;
   while (scanf("%f %f %f %f %f %f", &cx, &cy, &ax, &ay, &bx, &by) == 6) {
     Vec2 c = { cx, cy }, a = { ax, ay }, b = { bx, by };
-    Vec2 r = calculate_pivot_point(c, a, b);
+    Vec2 r = calculate_pivot_point(c, direction_between(c, a), direction_between(c, b),
+                                   distance_between(c, a), distance_between(c, b));
     printf("%.9f %.9f\\n", r.x, r.y);
   }
   return 0;

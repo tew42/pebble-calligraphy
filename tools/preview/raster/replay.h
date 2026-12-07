@@ -1,9 +1,10 @@
 /* The watchface's four draw passes, in one place.
  *
- * canvas_update_proc in src/c/main.c draws the stroke as: a black clear, an
- * antialiased filled path, an antialiased 1 px outline of the same path, and a
- * hard 1 px minute core with antialiasing switched off. Each line below
- * corresponds to one line there; nothing is re-derived.
+ * The watch clears the window to black, then canvas_update_proc in
+ * src/c/main.c draws an antialiased filled path, an antialiased 1 px outline
+ * of the same path, and a hard 1 px minute core with antialiasing switched
+ * off. main.c relies on the context's defaults (antialiased, 1 px stroke);
+ * this sets them explicitly, to the same values. Nothing is re-derived.
  *
  * It lives in a header shared by both drivers -- the one that gets its geometry
  * from main.c and the one that gets an arbitrary polygon on stdin -- so the two
@@ -23,8 +24,7 @@ static inline GPoint replay_round(float x, float y) {
 }
 
 //! `core` runs from the pivot to the minute tip; consecutive duplicates are
-//! skipped and the last point is set directly, exactly as
-//! draw_minute_pixel_core does.
+//! skipped, exactly as canvas_update_proc's core loop does.
 static void replay_passes(GContext *ctx, GPoint *polygon, uint32_t polygon_count,
                           const GPoint *core, int core_count) {
   GPathInfo info = { .num_points = polygon_count, .points = polygon };
@@ -58,7 +58,5 @@ static void replay_passes(GContext *ctx, GPoint *polygon, uint32_t polygon_count
       }
       previous = core[i];
     }
-    graphics_draw_pixel(ctx, previous);
-    graphics_context_set_antialiased(ctx, true);
   }
 }

@@ -5,7 +5,7 @@
 
 `main.c` can only be built properly by the Pebble SDK, which is a slow way to
 find out that a geometry edit does not compile.  Everything from the top of the
-file down to `build_centerline` / `build_stroke_polygon` touches only six Pebble
+file down to `build_stroke` touches only a handful of Pebble
 symbols, so this stubs those, compiles the rest with `-Wall -Wextra`, and runs
 the whole per-minute rebuild for all 720 hand positions.
 
@@ -28,8 +28,7 @@ MAIN_C = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "..", "..", "src", "c", "main.c")
 
 #: Where the geometry ends and the Pebble-facing half of the file begins.
-GEOMETRY_ENDS_AT = ("/* ---------------------------------------------------"
-                    "---------------------- */\n/* Geometry cache")
+GEOMETRY_ENDS_AT = "/* --- Watch side"
 
 STUB = r"""
 #define _POSIX_C_SOURCE 200809L
@@ -54,8 +53,9 @@ typedef struct { int16_t w, h; } GSize;
 typedef struct { GPointStorage origin; GSize size; } GRect;
 typedef struct Layer Layer;
 typedef struct Window Window;
-typedef struct GPath GPath;
-typedef struct { uint32_t num_points; GPoint *points; } GPathInfo;
+typedef struct GPath { uint32_t num_points; GPoint *points; int32_t rotation;
+                      GPoint offset; } GPath;
+#define GRect(x, y, w, h) ((GRect){ { (x), (y) }, { (w), (h) } })
 
 static int32_t sin_lookup(int32_t angle) {
   return (int32_t)(sin((double)angle * 2.0 * M_PI / TRIG_MAX_ANGLE)
@@ -74,29 +74,16 @@ static long g_divisions = 0;
 DRIVER = r"""
 int main(int argc, char **argv) {
   const int repeats = argc > 1 ? atoi(argv[1]) : 50;
-  const Vec2 center = make_vec2(100.0f, 114.0f);
-  const float maximum_radius = 100.0f;
   long checksum = 0;
-
-  initialize_solver_workspace();
 
   struct timespec started, finished;
   clock_gettime(CLOCK_MONOTONIC, &started);
   for (int pass = 0; pass < repeats; ++pass) {
     for (int hour = 0; hour < 12; ++hour) {
       for (int minute = 0; minute < 60; ++minute) {
-        const CenterlineResult result =
-          build_centerline(
-            center,
-            maximum_radius,
-            hour_to_pebble_angle(hour, minute),
-            minute_to_pebble_angle(minute)
-          );
-        build_stroke_polygon();
-        checksum +=
-          s_polygon_points[5].x +
-          s_polygon_points[2 * s_centerline_point_count - 6].y +
-          result.pivot_index;
+        const int pivot_index = build_stroke(GRect(0, 0, 200, 228), hour * 60 + minute);
+        checksum += s_polygon_points[5].x + s_polygon_points[2 * s_point_count - 6].y +
+                    pivot_index;
       }
     }
   }

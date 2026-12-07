@@ -126,7 +126,7 @@ typedef struct Window Window;
 # each line corresponds to one line of the watchface's own draw routine.
 DRIVER = r"""
 static uint8_t s_framebuffer[DISP_COLS * DISP_ROWS];
-static GPoint s_core[CENTERLINE_POINT_CAPACITY];
+static GPoint s_core[CENTERLINE_CAPACITY];
 
 int main(int argc, char **argv) {
   FILE *frames = NULL;
@@ -135,31 +135,19 @@ int main(int argc, char **argv) {
     if (!frames) { perror("frames"); return 1; }
   }
 
-  initialize_solver_workspace();
-  const Vec2 center = make_vec2(DISP_COLS / 2.0f, DISP_ROWS / 2.0f);
-  const float maximum_radius = DISP_COLS / 2.0f;
-
   GContext context;
   int hour, minute;
   while (scanf("%d %d", &hour, &minute) == 2) {
     graphics_context_init(&context, s_framebuffer);
-
-    const CenterlineResult r = build_centerline(
-      center, maximum_radius,
-      hour_to_pebble_angle(hour, minute),
-      minute_to_pebble_angle(minute));
-    update_cumulative_lengths();
-    build_stroke_polygon();
-    const int point_count = s_centerline_point_count;
+    const int pivot_index =
+        build_stroke(GRect(0, 0, DISP_COLS, DISP_ROWS), (hour % 12) * 60 + minute);
+    const int point_count = s_point_count;
 
     int core_count = 0;
-    if (r.pivot_index < point_count) {
-      for (int i = r.pivot_index; i < point_count; ++i) {
-        s_core[core_count++] = vec2_to_gpoint(s_centerline[i]);
-      }
+    for (int i = pivot_index; i < point_count; ++i) {
+      s_core[core_count++] = vec2_to_gpoint(s_centerline[i]);
     }
-    replay_passes(&context, s_polygon_points, 2 * point_count,
-                  s_core, core_count);
+    replay_passes(&context, s_polygon_points, 2 * point_count, s_core, core_count);
 
     /* Per-frame census, so a 720-minute sweep can be compared without moving
        33 MB of framebuffer through a pipe. */
@@ -174,15 +162,12 @@ int main(int argc, char **argv) {
       else other++;
       hash = (hash ^ v) * 1099511628211UL;
     }
-    printf("T %d %d %u %.6f %d %d %d %d %d %lu\n",
-           hour, minute, r.pivot_index,
-           s_cumulative_length[point_count - 1],
+    printf("T %d %d %d %.6f %d %d %d %d %d %lu\n",
+           hour, minute, pivot_index, s_cumulative_length[point_count - 1],
            level[0], level[1], level[2], level[3], other, hash);
-
     for (int i = 0; i < 2 * point_count; ++i) {
       printf("P %d %d %d\n", i, s_polygon_points[i].x, s_polygon_points[i].y);
     }
-
     if (frames) {
       fwrite(s_framebuffer, 1, sizeof(s_framebuffer), frames);
     }
