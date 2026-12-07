@@ -64,11 +64,9 @@
 
 #define HOUR_TIP_WIDTH 3.0f
 #define HOUR_BODY_WIDTH 6.0f
-#define MIDDLE_WIDTH 3.0f
 #define MINUTE_TIP_WIDTH 1.0f
 
 #define HOUR_SWELL_POSITION 0.05f
-#define PRESSURE_VARIATION 0.20f
 
 #if DRAW_ANTIALIASED_OUTLINE
 #define OUTLINE_WIDTH_COMPENSATION 1.0f
@@ -97,7 +95,6 @@ typedef struct {
 
 typedef struct {
   uint8_t pivot_index;
-  float center_width_scale;
 } CenterlineResult;
 
 typedef struct {
@@ -464,7 +461,9 @@ static Vec2 calculate_pivot_point(
   const float direction_sum_length =
     length_vec2(direction_sum);
 
-  /* Hands exactly opposed: there is no bisector, and no offset is wanted. */
+  /*
+   * Hands exactly opposed: there is no bisector, and no offset is wanted.
+   */
   if (direction_sum_length < VECTOR_EPSILON) {
     return center;
   }
@@ -1074,9 +1073,7 @@ static CenterlineResult build_centerline(
 ) {
   CenterlineResult result = {
     .pivot_index =
-      (uint8_t)(CENTERLINE_POINT_COUNT / 2),
-
-    .center_width_scale = 1.0f
+      (uint8_t)(CENTERLINE_POINT_COUNT / 2)
   };
 
   const float hour_length =
@@ -1263,56 +1260,6 @@ static CenterlineResult build_centerline(
     safe_minute_span
   );
 
-  const float radial_dot =
-    clamp_float(
-      dot_vec2(
-        hour_radial_out,
-        minute_radial_out
-      ),
-      -1.0f,
-      1.0f
-    );
-
-  const float sine_half_angle =
-    square_root_float(
-      clamp_float(
-        0.5f *
-        (1.0f - radial_dot),
-        0.0f,
-        1.0f
-      )
-    );
-
-  const float hour_inner_radius =
-    distance_between(
-      center,
-      hour_connector_point
-    );
-
-  const float minute_inner_radius =
-    distance_between(
-      center,
-      minute_connector_point
-    );
-
-  const float smaller_inner_radius =
-    hour_inner_radius < minute_inner_radius
-      ? hour_inner_radius
-      : minute_inner_radius;
-
-  const float branch_clearance =
-    2.0f *
-    smaller_inner_radius *
-    sine_half_angle;
-
-  result.center_width_scale =
-    clamp_float(
-      branch_clearance /
-      MIDDLE_WIDTH,
-      0.0f,
-      1.0f
-    );
-
   return result;
 }
 
@@ -1342,78 +1289,62 @@ static void update_cumulative_lengths(void) {
 /* Width profile                                                             */
 /* ------------------------------------------------------------------------- */
 
+/*
+ * After a short swell at the hour tip, the width falls from HOUR_BODY_WIDTH to
+ * MINUTE_TIP_WIDTH as the square of the arc still to go:
+ *
+ *   w = tip + (body - tip) (1 - u)^2,   u = 0 where the swell ends, 1 at the tip
+ *
+ * There is no width set at the pivot and no special case near hand overlap.
+ * The pivot sits at a near-fixed fraction of the arc for given hand
+ * proportions, so the width it receives follows from the geometry -- about 3 px
+ * as shipped.  docs/pivot-design.md sections 47-51 have the alternatives that
+ * were rendered and why this one was kept.
+ */
 static float calculate_stroke_width(
     float position,
-    float pivot_position,
-    float middle_width
+    float pivot_position
 ) {
-  if (position <= pivot_position) {
-    if (pivot_position < VECTOR_EPSILON) {
-      return middle_width;
-    }
+  const float swell_end =
+    HOUR_SWELL_POSITION *
+    pivot_position;
 
-    const float hour_position =
-      clamp_float(
-        position /
-        pivot_position,
-        0.0f,
-        1.0f
-      );
-
-    if (hour_position <= HOUR_SWELL_POSITION) {
-      const float swell_position =
-        HOUR_SWELL_POSITION > VECTOR_EPSILON
-          ? hour_position /
-            HOUR_SWELL_POSITION
-          : 1.0f;
-
-      return interpolate_float(
-        HOUR_TIP_WIDTH,
-        HOUR_BODY_WIDTH,
-        smooth_unit(swell_position)
-      );
-    }
-
-    const float contraction_position =
-      (
-        hour_position -
-        HOUR_SWELL_POSITION
-      ) /
-      (
-        1.0f -
-        HOUR_SWELL_POSITION
-      );
+  if (position <= swell_end) {
+    const float swell_position =
+      swell_end > VECTOR_EPSILON
+        ? position /
+          swell_end
+        : 1.0f;
 
     return interpolate_float(
+      HOUR_TIP_WIDTH,
       HOUR_BODY_WIDTH,
-      middle_width,
-      smooth_unit(contraction_position)
+      smooth_unit(swell_position)
     );
   }
 
-  const float remaining_length =
-    1.0f - pivot_position;
-
-  if (remaining_length < VECTOR_EPSILON) {
-    return middle_width;
-  }
-
-  const float minute_position =
+  const float remaining =
+    1.0f -
     clamp_float(
       (
         position -
-        pivot_position
+        swell_end
       ) /
-      remaining_length,
+      (
+        1.0f -
+        swell_end
+      ),
       0.0f,
       1.0f
     );
 
-  return interpolate_float(
-    middle_width,
-    MINUTE_TIP_WIDTH,
-    smooth_unit(minute_position)
-  );
+  return MINUTE_TIP_WIDTH +
+    (
+      HOUR_BODY_WIDTH -
+      MINUTE_TIP_WIDTH
+    ) *
+    remaining *
+    remaining;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1506,8 +1437,7 @@ static Vec2 calculate_centerline_tangent(int index) {
 }
 
 static void build_stroke_polygon(
-    uint8_t pivot_index,
-    float center_width_scale
+    uint8_t pivot_index
 ) {
   update_cumulative_lengths();
 
@@ -1527,13 +1457,6 @@ static void build_stroke_polygon(
       ? pivot_length / total_length
       : 0.0f;
 
-  const float effective_middle_width =
-    interpolate_float(
-      1.0f,
-      MIDDLE_WIDTH,
-      smooth_unit(center_width_scale)
-    );
-
   for (
       int index = 0;
       index < CENTERLINE_POINT_COUNT;
@@ -1545,26 +1468,11 @@ static void build_stroke_polygon(
           total_length
         : 0.0f;
 
-    float stroke_width =
+    const float stroke_width =
       calculate_stroke_width(
         position,
-        pivot_position,
-        effective_middle_width
+        pivot_position
       );
-
-    const float body_envelope =
-      4.0f *
-      position *
-      (1.0f - position);
-
-    const float pressure_bias =
-      1.0f +
-      PRESSURE_VARIATION *
-      body_envelope *
-      (pivot_position - position);
-
-    stroke_width *=
-      pressure_bias;
 
     const float adjusted_width =
       stroke_width -
@@ -1677,8 +1585,7 @@ static bool rebuild_geometry(
     );
 
   build_stroke_polygon(
-    centerline_result.pivot_index,
-    centerline_result.center_width_scale
+    centerline_result.pivot_index
   );
 
   s_geometry_state.bounds =
