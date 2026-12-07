@@ -1297,9 +1297,9 @@ static void update_cumulative_lengths(void) {
  *
  * There is no width set at the pivot and no special case near hand overlap.
  * The pivot sits at a near-fixed fraction of the arc for given hand
- * proportions, so the width it receives follows from the geometry -- about 3 px
- * as shipped.  docs/pivot-design.md sections 47-51 have the alternatives that
- * were rendered and why this one was kept.
+ * proportions, so the width it receives follows from the geometry: about 3 px
+ * as shipped.  The design record on the tools branch (docs/stroke-design.md,
+ * section 5) has the alternatives that were rendered and why this one was kept.
  */
 static float calculate_stroke_width(
     float position,
