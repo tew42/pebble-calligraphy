@@ -206,6 +206,9 @@ function pageScript() {
     addHexStyle();
     page.getItemsByType('color').forEach(function (item) {
       shapePicker(item.$element[0]);
+      /* Clay marks the pick and fills the label's swatch only on a change,
+         and black (0) reads as no change from its empty start: show it now. */
+      item.trigger('change');
     });
     page.getItemById('Reset').on('click', function () {
       page.getAllItems().forEach(function (item) {
