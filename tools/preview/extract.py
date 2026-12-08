@@ -52,6 +52,9 @@ typedef struct Window Window;
 typedef struct GPath { uint32_t num_points; GPoint *points; int32_t rotation;
                       GPoint offset; } GPath;
 #define GRect(x, y, w, h) ((GRect){ { (x), (y) }, { (w), (h) } })
+/* the settings defaults name these colors */
+#define GColorBlackARGB8 ((uint8_t)0xC0)
+#define GColorWhiteARGB8 ((uint8_t)0xFF)
 static int32_t sin_lookup(int32_t a) {
   return (int32_t)(sin((double)a * 2.0 * M_PI / TRIG_MAX_ANGLE)
                    * TRIG_MAX_RATIO);

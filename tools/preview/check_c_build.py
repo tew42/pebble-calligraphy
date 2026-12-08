@@ -42,7 +42,7 @@ STUB = r"""
 #define M_PI 3.14159265358979323846
 #endif
 
-/* The six Pebble symbols the geometry path touches. */
+/* The Pebble symbols the geometry half touches. */
 #define TRIG_MAX_ANGLE 0x10000
 #define TRIG_MAX_RATIO 0xffff
 
@@ -56,6 +56,9 @@ typedef struct Window Window;
 typedef struct GPath { uint32_t num_points; GPoint *points; int32_t rotation;
                       GPoint offset; } GPath;
 #define GRect(x, y, w, h) ((GRect){ { (x), (y) }, { (w), (h) } })
+/* the settings defaults name these colors */
+#define GColorBlackARGB8 ((uint8_t)0xC0)
+#define GColorWhiteARGB8 ((uint8_t)0xFF)
 
 static int32_t sin_lookup(int32_t angle) {
   return (int32_t)(sin((double)angle * 2.0 * M_PI / TRIG_MAX_ANGLE)

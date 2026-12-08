@@ -23,7 +23,7 @@ each study well enough to rebuild it on the harness.
 | Pivot (D1) | `P = C + s unit(u_h + u_m)`, `s = min(r_h, r_m) cos(d/2) sin(d/2) / (1 + sin(d/2))` |
 | Width | hour tip 1/2 of the body (stroke weight, 6 px on emery and 8 on gabbro by default), swelling to the body over 1/3 of the body's width of arc (2 px), then `w = t + (body - t)(1 - u)^2` to the minute tip t (1 px by default); a wider minute tip ends in a short release to a point (5.7) |
 | Sampling | the swell (and any minute release) at about 1 px spacing, one segment for the rest of each stem, ceil(sqrt(1.04 R / 0.25)) on the connector: 26 samples on emery, 29 on gabbro |
-| Settings | each hand's length and width (the hour hand's sets the stroke weight, the minute hand's is its tip), set from a Clay page on the phone (section 8) |
+| Settings | each hand's length and width (the hour hand's sets the stroke weight, the minute hand's is its tip), and the stroke and background colors, set from a Clay page on the phone (section 8) |
 | Drawing | antialiased fill of the stroke polygon (1 px narrower than the width), antialiased 1 px outline, hard 1 px core along the minute half; outline vertices halfway between pixels round toward the centerline |
 
 `C` is the watch centre; `u_h`, `u_m` are the unit radials to the inner stem
@@ -429,9 +429,19 @@ slider:
 | Minute hand: Tip width (px) | the minute tip | 1-5, default 1 | 1-6, default 1 | 0.5 |
 | Hour hand: Length (%) | share of the minute hand | 60-80, default 67 | same | 1 |
 | Hour hand: Width (px) | the stroke weight (the hour body) | 5-15, default 6 | 6-20, default 8 | 1 |
+| Colors: Stroke | the hands | any of the 64, default white | same | - |
+| Colors: Background | the face | any of the 64, default black | same | - |
 
 The tip slider's half pixels reach the watch as tenths of a pixel, which is how
 Clay sends a fractional step and how the watch stores the tip.
+The colors are picked from all 64 laid out as interlocking hexagons, after the
+SDK's color map: the layout is Clay's half-hexagon grid, and a page script
+clips Clay's square swatches into hexagons (Clay internals; a Clay that renames
+them leaves working squares). The page sends 0xRRGGBB, the watch keeps GColor8
+and paints the background before the stroke, so the antialiased edges blend
+into whatever color is under them. Equal colors are allowed and draw an empty
+face; Reset undoes it. The harness draws the defaults only.
+
 A "Reset to defaults" button puts every slider back to its default for the
 watch being configured; Save then sends them like any other change. The
 settings stay phone-generated (Clay, a data: page) rather than a bundled
