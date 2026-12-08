@@ -432,6 +432,11 @@ slider:
 
 The tip slider's half pixels reach the watch as tenths of a pixel, which is how
 Clay sends a fractional step and how the watch stores the tip.
+A "Reset to defaults" button puts every slider back to its default for the
+watch being configured; Save then sends them like any other change. The
+settings stay phone-generated (Clay, a data: page) rather than a bundled
+`configPage`, since that is read once per app and would lose the per-watch
+ranges, and the phone prefers it over the script when one is declared.
 
 Stem lengths stay fixed and are not exposed; their value is to be revisited.
 
