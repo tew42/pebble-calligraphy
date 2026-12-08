@@ -46,7 +46,7 @@ changes with it.
   pair (default 10:10, 3:30, 5:05, 8:20 in white on black), each held 2 s,
   with a 0.5 s soft-edged wipe from the left between them, looping; `--times`,
   `--colors`, `--board`, `--scale`, `--name`. The color set:
-  `python3 preview.py --times 10:10 --colors ffffff:000000,000000:ffffff,ffaa00:000055,ff0055:000000 --name colors`
+  `python3 preview.py --times 10:10 --colors ffffff:000000,000000:ffffff,aa0000:ffffaa,ffffaa:550000 --name colors`
 - `gifwriter.py`: a standard-library PNG decoder (used to read the firmware's
   reference images) and GIF encoder.
 
