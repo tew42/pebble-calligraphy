@@ -5,7 +5,7 @@
  *
  * Design & Implementation: Thomas Winkler
  * Acknowledgment: Lell ("Minimal" watchface)
- * Assisted by: GPT-5.6 Sol
+ * Assisted by: Claude Code (Anthropic)
  *
  * This watchface represents the hour and minute hands as a single
  * continuous calligraphic stroke. Radial sections at both ends are
@@ -734,7 +734,6 @@ static void init(void) {
   set_time(localtime(&now));
 
   s_main_window = window_create();
-  window_set_background_color(s_main_window, GColorBlack);
 #ifdef CALLIGRAPHY_DEBUG_TIME
   window_set_click_config_provider(s_main_window, click_config_provider);
 #endif
