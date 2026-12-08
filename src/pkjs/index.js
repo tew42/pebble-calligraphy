@@ -28,7 +28,8 @@ function savedSettings() {
 
 Pebble.addEventListener('showConfiguration', function () {
   var platform = activePlatform();
-  clay = new Clay(config.build(platform), null, { autoHandleEvents: false });
+  clay = new Clay(config.build(platform), config.pageScript,
+                  { autoHandleEvents: false });
   clay.setSettings(config.savedInRange(savedSettings(), platform));
   Pebble.openURL(clay.generateUrl());
 });
