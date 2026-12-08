@@ -69,8 +69,28 @@ function build(platform) {
         }
       ]
     },
+    {
+      type: 'button',
+      id: 'Reset',
+      defaultValue: 'Reset to defaults',
+      description: 'Sets every setting back to its default. Save to apply.'
+    },
     { type: 'submit', defaultValue: 'Save' }
   ];
+}
+
+/* Runs inside the settings page, so Clay passes it as source text: it can use
+   nothing from this file.  Wires the reset button to put every slider back to
+   its default value. */
+function pageScript() {
+  var page = this;
+  page.on(page.EVENTS.AFTER_BUILD, function () {
+    page.getItemById('Reset').on('click', function () {
+      page.getItemsByType('slider').forEach(function (slider) {
+        slider.set(slider.config.defaultValue);
+      });
+    });
+  });
 }
 
 function clamp(value, min, max) {
@@ -93,4 +113,4 @@ function savedInRange(saved, platform) {
   return inRange;
 }
 
-module.exports = { build: build, savedInRange: savedInRange };
+module.exports = { build: build, pageScript: pageScript, savedInRange: savedInRange };
