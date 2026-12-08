@@ -1,8 +1,8 @@
 Calligraphy: A minimalist calligraphic analog watchface for Pebble
 
-Designed and implemented by: Thomas Winkler
-Acknowledgement: Lell ("Minimal" watchface)
-Assisted by: GPT-5.6 Sol
+Design & Implementation: Thomas Winkler
+Acknowledgment: Lell ("Minimal" watchface)
+Assisted by: Claude Code (Anthropic)
 
 This watchface represents the hour and minute hands as a single
 continuous calligraphic stroke. Radial sections at both ends are
