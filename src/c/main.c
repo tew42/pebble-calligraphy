@@ -78,8 +78,9 @@
    The stroke weight (the hour hand's width) is whole pixels with a range and
    default per watch; the minute tip is tenths of a pixel, as the page's
    half-pixel slider sends it; hand lengths are percent: the minute hand of the
-   face radius, the hour hand of the minute hand. */
-#define SETTINGS_VERSION 2
+   face radius, the hour hand of the minute hand. The two colors are any of the
+   64, kept as GColor8. */
+#define SETTINGS_VERSION 3
 
 #if defined(PBL_PLATFORM_GABBRO)
 #define STROKE_WEIGHT_DEFAULT 8
@@ -104,12 +105,17 @@
 #define HOUR_LENGTH_PERCENT_MIN 60
 #define HOUR_LENGTH_PERCENT_MAX 80
 
+#define BACKGROUND_COLOR_DEFAULT GColorBlackARGB8
+#define STROKE_COLOR_DEFAULT GColorWhiteARGB8
+
 typedef struct {
   uint8_t version;
   uint8_t stroke_weight;
   uint8_t minute_tip_tenths;
   uint8_t minute_length_percent;
   uint8_t hour_length_percent;
+  uint8_t background_argb;
+  uint8_t stroke_argb;
 } Settings;
 
 static Settings s_settings = {
@@ -118,6 +124,8 @@ static Settings s_settings = {
   .minute_tip_tenths = MINUTE_TIP_TENTHS_DEFAULT,
   .minute_length_percent = MINUTE_LENGTH_PERCENT_DEFAULT,
   .hour_length_percent = HOUR_LENGTH_PERCENT_DEFAULT,
+  .background_argb = BACKGROUND_COLOR_DEFAULT,
+  .stroke_argb = STROKE_COLOR_DEFAULT,
 };
 
 static float stroke_weight(void) { return (float)s_settings.stroke_weight; }
@@ -574,10 +582,14 @@ static int s_minutes; /* past twelve, 0-719 */
 static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const int pivot_index = build_stroke(layer_get_bounds(layer), s_minutes);
 
-  /* The window clears to black; the context starts antialiased, 1 px. */
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  /* The context starts antialiased, 1 px; the edges blend into what is
+     under them, so the background goes down first. */
+  const GColor stroke_color = (GColor){.argb = s_settings.stroke_argb};
+  graphics_context_set_fill_color(ctx, (GColor){.argb = s_settings.background_argb});
+  graphics_fill_rect(ctx, layer_get_bounds(layer), 0, GCornerNone);
+  graphics_context_set_fill_color(ctx, stroke_color);
   gpath_draw_filled(ctx, &s_stroke_path);
-  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_stroke_color(ctx, stroke_color);
   gpath_draw_outline(ctx, &s_stroke_path);
 
   /* A hard 1 px core along the minute half, where the fill gives out. */
@@ -618,6 +630,8 @@ static Settings clamped_settings(Settings settings) {
       settings.minute_length_percent, MINUTE_LENGTH_PERCENT_MIN, MINUTE_LENGTH_PERCENT_MAX);
   settings.hour_length_percent = clamp_setting(settings.hour_length_percent,
                                                HOUR_LENGTH_PERCENT_MIN, HOUR_LENGTH_PERCENT_MAX);
+  settings.background_argb |= GColorBlackARGB8; /* opaque: the alpha bits set */
+  settings.stroke_argb |= GColorBlackARGB8;
   return settings;
 }
 
@@ -638,12 +652,22 @@ static void read_setting(DictionaryIterator *iterator, uint32_t key, uint8_t *se
   }
 }
 
+/* Colors arrive as 0xRRGGBB, one of the 64 the page offers. */
+static void read_color(DictionaryIterator *iterator, uint32_t key, uint8_t *argb) {
+  const Tuple *tuple = dict_find(iterator, key);
+  if (tuple && (tuple->type == TUPLE_INT || tuple->type == TUPLE_UINT) && tuple->length == 4) {
+    *argb = GColorFromHEX(tuple->value->uint32).argb;
+  }
+}
+
 static void inbox_received_handler(DictionaryIterator *iterator, void *context) {
   Settings incoming = s_settings;
   read_setting(iterator, MESSAGE_KEY_StrokeWeight, &incoming.stroke_weight);
   read_setting(iterator, MESSAGE_KEY_MinuteTip, &incoming.minute_tip_tenths);
   read_setting(iterator, MESSAGE_KEY_MinuteLength, &incoming.minute_length_percent);
   read_setting(iterator, MESSAGE_KEY_HourLength, &incoming.hour_length_percent);
+  read_color(iterator, MESSAGE_KEY_BackgroundColor, &incoming.background_argb);
+  read_color(iterator, MESSAGE_KEY_StrokeColor, &incoming.stroke_argb);
   s_settings = clamped_settings(incoming);
   persist_write_data(SETTINGS_PERSIST_KEY, &s_settings, sizeof(s_settings));
   redraw();
