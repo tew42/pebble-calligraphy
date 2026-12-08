@@ -42,9 +42,11 @@ changes with it.
   per device pixel, as SVG; `shot.sh` rasterizes SVGs to PNG with the
   pre-installed Chromium (`CHROME=` overrides). Output goes to `out/`, which is
   not committed.
-- `preview.py`: the animated preview. A few times (default 10:10, 3:30, 5:05,
-  8:20) at the default settings, each held 2 s, with a 0.5 s soft-edged wipe
-  from the left between them, looping; `--times`, `--board`, `--scale`.
+- `preview.py`: the animated preview. Every time with every stroke:background
+  pair (default 10:10, 3:30, 5:05, 8:20 in white on black), each held 2 s,
+  with a 0.5 s soft-edged wipe from the left between them, looping; `--times`,
+  `--colors`, `--board`, `--scale`, `--name`. The color set:
+  `python3 preview.py --times 10:10 --colors ffffff:000000,000000:ffffff,ffaa00:000055,ff0055:000000 --name colors`
 - `gifwriter.py`: a standard-library PNG decoder (used to read the firmware's
   reference images) and GIF encoder.
 
