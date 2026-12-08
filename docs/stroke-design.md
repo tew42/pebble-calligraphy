@@ -439,8 +439,16 @@ SDK's color map: the layout is Clay's half-hexagon grid, and a page script
 clips Clay's square swatches into hexagons (Clay internals; a Clay that renames
 them leaves working squares). The page sends 0xRRGGBB, the watch keeps GColor8
 and paints the background before the stroke, so the antialiased edges blend
-into whatever color is under them. Equal colors are allowed and draw an empty
-face; Reset undoes it. The harness draws the defaults only.
+into whatever color is under them. The firmware's blend works per channel,
+a third or two thirds of the way rounded to the four levels (`round((s + 2d) /
+3)`): channels three levels apart get two shades between them, two levels apart
+one, one level apart none. A pair with every channel at most one level apart
+therefore cannot be antialiased at all (and has little contrast), so each
+picker dims the colors that close to the other's pick: 8 of the 64 against
+black or white, up to 27 against a middle color. Shades borrowed across
+channels can be off-hue (orange on navy edges in purple and crimson); that is
+the 64-color palette, not the guard's concern. The harness's draw passes take
+other colors (`REPLAY_STROKE`, `REPLAY_BACKGROUND`) for studies like this.
 
 A "Reset to defaults" button puts every slider back to its default for the
 watch being configured; Save then sends them like any other change. The
