@@ -14,8 +14,8 @@ var WATCHES = {
    the left. Clay lays the picker out on a grid of half-hexagon cells, so each
    row becomes twenty cells, and pageScript draws the hexagons over them. */
 var HEX_ROWS = [
-  '-      -      aaff55 -      -      ffffaa ffffff aaaaaa -      -',
-  'aaffaa -      55ff00 aaff00 -      -      ffff55 -      555555 000000',
+  '-      -      aaff55 -      -      ffffaa -      aaaaaa ffffff -',
+  'aaffaa -      55ff00 aaff00 -      -      ffff55 -      000000 555555',
   '55ff55 00ff00 -      -      -      ffff00 ffaa55 -      -      -',
   '-      00ff55 00aa00 55aa00 aaaa55 aaaa00 ffaa00 ff5500 -      ffaaaa',
   '55ffaa 00aa55 55aa55 005500 555500 -      aa5500 ff0000 ff5555 -',
@@ -151,21 +151,48 @@ function pageScript() {
     if (document.getElementById(HEX_CLASS)) {
       return;
     }
-    /* A pointed-top hexagon, and a thin black ring inside its edge. */
+    /* Each swatch is a pointed-top hexagon in its color (::before) under a
+       black edge (::after) centered on its outline, EDGE px wide: half inside,
+       half outside. Shared edges overlap exactly, so every line in the map,
+       between hexagons or around them, is EDGE px. The edge layer overhangs
+       the swatch by REACH px, enough for its outer half; its points are the
+       swatch's in px, shifted along the outline's normals. */
+    var EDGE = 3;
+    var REACH = 3;
+    var half = EDGE / 2;
+    var slant = half / Math.sqrt(3);
+    var tip = 2 * slant;
+    function point(x, dx, y, dy) {
+      var span = '(100% - ' + 2 * REACH + 'px)';
+      return 'calc(' + REACH + 'px + ' + x + ' * ' + span + ' + ' + dx + 'px) ' +
+             'calc(' + REACH + 'px + ' + y + ' * ' + span + ' + ' + dy + 'px)';
+    }
+    function outline(out) {
+      return [point(0.5, 0, 0, -out * tip), point(1, out * half, 0.25, -out * slant),
+              point(1, out * half, 0.75, out * slant), point(0.5, 0, 1, out * tip),
+              point(0, -out * half, 0.75, out * slant), point(0, -out * half, 0.25, -out * slant)];
+    }
+    var outer = outline(1);
+    var inner = outline(-1);
     var hexagon = 'polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%)';
-    var ring = 'polygon(evenodd, 50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%, 50% 0, ' +
-               '50% 4%, 4% 27%, 4% 73%, 50% 96%, 96% 73%, 96% 27%, 50% 4%)';
+    var edge = 'polygon(evenodd, ' + outer.concat(outer[0], inner, inner[0]).join(', ') + ')';
     var scope = '.' + HEX_CLASS + ' .color-box';
     var style = document.createElement('style');
     style.id = HEX_CLASS;
     style.textContent =
-      scope + '[data-value]{position:relative;-webkit-clip-path:' + hexagon +
+      /* The swatch keeps its place and clicks; its color moves to ::before.
+         Clay's selection shadow and enlargement would break the edges. */
+      scope + '[data-value]{position:relative;background:none !important;' +
+        'box-shadow:none !important;transform:none !important}' +
+      scope + '[data-value]::before{content:"";position:absolute;top:0;right:0;bottom:0;' +
+        'left:0;background-color:var(--swatch);-webkit-clip-path:' + hexagon +
         ';clip-path:' + hexagon + '}' +
-      scope + '[data-value]::after{content:"";position:absolute;top:0;right:0;bottom:0;' +
-        'left:0;background:#000;-webkit-clip-path:' + ring + ';clip-path:' + ring + '}' +
-      /* The clip hides Clay's selection shadow: mark the pick with a dot. */
-      scope + '.selected{box-shadow:none;background-image:' +
-        'radial-gradient(circle,#fff 0 14%,#000 14% 22%,transparent 22%) !important}';
+      scope + '[data-value]::after{content:"";position:absolute;top:-' + REACH + 'px;right:-' +
+        REACH + 'px;bottom:-' + REACH + 'px;left:-' + REACH + 'px;background:#000;' +
+        'pointer-events:none;-webkit-clip-path:' + edge + ';clip-path:' + edge + '}' +
+      /* The pick: a white dot in a black ring, which shows on every color. */
+      scope + '.selected::before{background-image:' +
+        'radial-gradient(circle,#fff 0 14%,#000 14% 22%,transparent 22%)}';
     document.head.appendChild(style);
   }
 
@@ -192,6 +219,7 @@ function pageScript() {
       if (gap && !gap.getAttribute('data-value')) {
         gap.style.display = 'none';
       }
+      box.style.setProperty('--swatch', box.style.backgroundColor);
       box.style.width = width + '%';
       box.style.height = (hexHeight / pickerHeight * 100) + '%';
       box.style.marginBottom = (-hexHeight / 4) + '%';
