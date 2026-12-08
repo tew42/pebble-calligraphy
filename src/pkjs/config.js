@@ -123,11 +123,6 @@ function build(platform) {
           defaultValue: '000000',
           sunlight: false,
           layout: hexLayout()
-        },
-        {
-          type: 'text',
-          defaultValue: 'Colors too close to the other one are dimmed: the watch ' +
-                        'has no shade between them to smooth the edges with.'
         }
       ]
     },
@@ -170,8 +165,7 @@ function pageScript() {
         'left:0;background:#000;-webkit-clip-path:' + ring + ';clip-path:' + ring + '}' +
       /* The clip hides Clay's selection shadow: mark the pick with a dot. */
       scope + '.selected{box-shadow:none;background-image:' +
-        'radial-gradient(circle,#fff 0 14%,#000 14% 22%,transparent 22%) !important}' +
-      scope + '.too-close{opacity:.2;pointer-events:none}';
+        'radial-gradient(circle,#fff 0 14%,#000 14% 22%,transparent 22%) !important}';
     document.head.appendChild(style);
   }
 
@@ -208,39 +202,11 @@ function pageScript() {
     }
   }
 
-  /* The watch antialiases by blending each channel a third and two thirds of
-     the way, rounded to its four levels: two colors with every channel at most
-     one level apart have no shade between them, and their edges go hard. */
-  function tooClose(first, second) {
-    for (var shift = 0; shift < 24; shift += 8) {
-      var levels = Math.abs(((first >> shift) & 0xff) - ((second >> shift) & 0xff));
-      if (levels >= 0xaa) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /* Dims the colors in one picker that are too close to the other's pick. */
-  function guard(picker, other) {
-    var boxes = picker.$element[0].querySelectorAll('.color-box[data-value]');
-    for (var index = 0; index < boxes.length; index++) {
-      var color = parseInt(boxes[index].getAttribute('data-value'), 10);
-      boxes[index].classList.toggle('too-close', tooClose(color, other.get()));
-    }
-  }
-
   page.on(page.EVENTS.AFTER_BUILD, function () {
     addHexStyle();
     page.getItemsByType('color').forEach(function (item) {
       shapePicker(item.$element[0]);
     });
-    var stroke = page.getItemByMessageKey('StrokeColor');
-    var background = page.getItemByMessageKey('BackgroundColor');
-    stroke.on('change', function () { guard(background, stroke); });
-    background.on('change', function () { guard(stroke, background); });
-    guard(background, stroke);
-    guard(stroke, background);
     page.getItemById('Reset').on('click', function () {
       page.getAllItems().forEach(function (item) {
         if (item.messageKey) {
