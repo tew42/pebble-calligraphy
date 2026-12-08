@@ -11,6 +11,7 @@ python3 check_c_pivot.py   # main.c's pivot rule is D1 as designed
 python3 check_profile.py   # main.c's sampling, widths and drawing are as designed
 python3 check_c_build.py   # the geometry compiles standalone; cost per rebuild
 python3 render.py && ./shot.sh raster-face   # look at the face
+python3 preview.py          # store preview GIFs, both watches, into out/
 ```
 
 Run the four checks after any change to `src/c/main.c`. `check_profile.py`
@@ -41,6 +42,9 @@ changes with it.
   per device pixel, as SVG; `shot.sh` rasterizes SVGs to PNG with the
   pre-installed Chromium (`CHROME=` overrides). Output goes to `out/`, which is
   not committed.
+- `preview.py`: the animated preview. A few times (default 10:10, 3:30, 5:05,
+  8:20) at the default settings, each held 2 s, with a 0.5 s soft-edged wipe
+  from the left between them, looping; `--times`, `--board`, `--scale`.
 - `gifwriter.py`: a standard-library PNG decoder (used to read the firmware's
   reference images) and GIF encoder.
 
