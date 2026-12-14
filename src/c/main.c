@@ -7,25 +7,18 @@
  * Acknowledgment: Lell ("Minimal" watchface)
  * Assisted by: Claude Code (Anthropic)
  *
- * This watchface represents the hour and minute hands as a single
- * continuous calligraphic stroke. Radial sections at both ends are
- * joined by a dynamically shaped minimum-bending spline, with the
- * stroke width varying along its arc length.
+ * The hour and minute hands are one continuous calligraphic stroke: radial
+ * stems joined by a minimum-bending spline, its width varying along the arc.
  *
- * The visual concept was inspired by "Minimal", a watchface for
- * earlier-generation Pebble watches by Lell. This implementation,
- * including its spline geometry, pivot shaping, width profile, and
- * polygonal stroke construction, was developed independently.
+ * Inspired by Lell's "Minimal"; implemented independently.
  *
  * This is an independent application for the Pebble platform.
  *
- * The design and the studies behind every number here are in
- * docs/stroke-design.md on the tools branch.
+ * Derivations: docs/stroke-design.md on the tools branch.
  */
 
 /* Development only: UP and DOWN step the time by a minute and an hour.
-   Watchfaces get no buttons, so switch the project to a watchapp before
-   enabling this, and back before releasing; it is off for every other build. */
+   Watchfaces get no buttons, so build as a watchapp while this is enabled. */
 /* #define CALLIGRAPHY_DEBUG_TIME */
 
 /* --- Design --------------------------------------------------------------- */
@@ -34,11 +27,9 @@
 #define HOUR_STEM_RATIO 0.25f
 #define MINUTE_STEM_RATIO 0.4f
 
-/* The hour tip is HOUR_TIP_RATIO of the stroke weight (the body) and swells
-   to it over HOUR_SWELL_RATIO * body of arc, so the tip is one shape at every
-   weight.  The minute end mirrors it: the taper reaches the minute tip, then
-   over MINUTE_RELEASE_RATIO * tip of arc the stroke closes to a point.  A
-   1 px minute tip has no fill left to close, and no release. */
+/* The hour tip is HOUR_TIP_RATIO of the stroke weight and swells to it over
+   HOUR_SWELL_RATIO * weight of arc.  Over the last MINUTE_RELEASE_RATIO * tip
+   width of arc the stroke closes to a point; a 1 px tip has no release. */
 #define HOUR_TIP_RATIO 0.5f
 #define HOUR_SWELL_RATIO (1.0f / 3.0f)
 #define MINUTE_RELEASE_RATIO (1.0f / 3.0f)
@@ -47,15 +38,9 @@
    outline drawn around it puts the pixel back. */
 #define OUTLINE_WIDTH_COMPENSATION 1.0f
 
-/* Sampling: each piece of the stroke gets the fewest segments that keep the
-   drawn edge within EDGE_TOLERANCE of the true edge, with samples no closer
-   than MINIMUM_SAMPLE_SPACING (closer ones round onto the same pixels and the
-   outline draws stray spurs):
-     hour swell, minute release   ceil(length / MINIMUM_SAMPLE_SPACING)
-     rest of each stem            1
-     connector                    ceil(sqrt(CONNECTOR_ERROR_COEFFICIENT *
-                                  radius / EDGE_TOLERANCE)): 21 on emery,
-                                  24 on gabbro */
+/* Sampling: the fewest segments that keep the edge within EDGE_TOLERANCE px,
+   with the swell and release about MINIMUM_SAMPLE_SPACING px apart; much
+   closer samples round onto the same pixels and the outline draws spurs. */
 #define EDGE_TOLERANCE 0.25f
 #define MINIMUM_SAMPLE_SPACING 1.0f
 #define CONNECTOR_ERROR_COEFFICIENT 1.04f
@@ -74,12 +59,9 @@
 
 /* --- Settings ------------------------------------------------------------- */
 
-/* Set from the phone (src/pkjs/config.js, which repeats these ranges).
-   The stroke weight (the hour hand's width) is whole pixels with a range and
-   default per watch; the minute tip is tenths of a pixel, as the page's
-   half-pixel slider sends it; hand lengths are percent: the minute hand of the
-   face radius, the hour hand of the minute hand. The two colors are any of the
-   64, kept as GColor8. */
+/* Ranges and defaults must match src/pkjs/config.js.  Units: stroke weight
+   (the hour hand's width) px; minute tip tenths of a px; minute length % of
+   the face radius; hour length % of the minute hand; colors GColor8 argb. */
 #define SETTINGS_VERSION 3
 
 #if defined(PBL_PLATFORM_GABBRO)
@@ -155,9 +137,8 @@ static Vec2 s_centerline[CENTERLINE_CAPACITY];
 static float s_cumulative_length[CENTERLINE_CAPACITY];
 static int s_point_count;
 
-/* The stroke outline: out along one side of the centerline and back along the
-   other.  GPath is public and only points at the array, so it can be static;
-   its point count is set when the stroke is built. */
+/* The stroke outline: out along one side of the centerline, back along the
+   other.  A GPath only points at its array, so it can be static. */
 static GPoint s_polygon_points[CENTERLINE_CAPACITY * 2];
 static GPath s_stroke_path = {.points = s_polygon_points};
 
@@ -173,7 +154,6 @@ static int clamp_int(int value, int minimum, int maximum) {
 
 static float absolute_float(float value) { return value < 0.0f ? -value : value; }
 
-/* The smallest integer not below a non-negative value. */
 static int ceiling_count(float value) {
   int count = (int)value;
   if ((float)count < value) {
@@ -238,12 +218,9 @@ static GPoint vec2_to_gpoint(Vec2 point) {
   return GPoint(round_coordinate(point.x), round_coordinate(point.y));
 }
 
-/* Rounds like round_coordinate, except that a value halfway between two pixels
-   goes to the one nearer `reference`.  The outline rounds toward the
-   centerline: when a hand lies along an axis its centerline sits on whole
-   pixels, an even width puts both edges exactly on .5, and rounding half away
-   from zero would move both edges the same way, one pixel heavier on one
-   side. */
+/* Like round_coordinate, but a tie goes toward `reference`.  Along an axis the
+   centerline is on whole pixels and an even stroke width puts both edges on
+   .5; rounding them toward the centerline keeps the two sides equal. */
 static int16_t round_coordinate_toward(float value, float reference) {
   const int16_t nearest = round_coordinate(value);
   const float offset = value - (float)nearest;
@@ -272,30 +249,9 @@ static Vec2 point_on_clock(Vec2 center, int32_t angle, float length) {
 /* --- Pivot ---------------------------------------------------------------- */
 
 /*
- * The pivot sits on the hands' angle bisector, at
- *
- *   s = min(r_h, r_m) * cos(d/2) * sin(d/2) / (1 + sin(d/2))
- *
- * where d is the angle between the hands and r_h, r_m are the radii at which
- * the two straight stems end.
- *
- * Both stem tangent lines are radial, so they always meet at the watch centre
- * and the connector is always a rounded corner of the triangle (A, centre, B).
- * The deepest such rounding is a circular arc tangent to both radial lines,
- * and the circle tangent to one of them at radius r, centred on the bisector,
- * crosses the bisector at r * cos(d/2) / (1 + sin(d/2)).  Tangency to both
- * radials at unequal radii is impossible, so the shorter stem governs and that
- * expression is a ceiling on how far out the pivot can sit before the
- * curvature flattens at the pivot instead of peaking there.
- *
- * The sin(d/2) factor spends that ceiling according to how open the hands are.
- * It goes to zero at overlap, where the connector has to fold through the true
- * centre, and approaches the full ceiling near opposition, where the connector
- * is nearly straight and the ceiling itself has collapsed.
- *
- * Since |u_h + u_m| = 2 cos(d/2) for the unit radials u_h, u_m, the offset
- * along their sum is s / (2 cos(d/2)): only sin(d/2) remains, the rule needs
- * nothing but a square root, and at opposition the sum itself vanishes.
+ * The pivot sits on the hands' bisector at min(r_h, r_m) cos(d/2) sin(d/2) /
+ * (1 + sin(d/2)), d the angle between the hands and r_h, r_m the stem ends'
+ * radii.  Offsetting along the radials' sum, 2 cos(d/2) long, cancels the cos.
  */
 static Vec2 calculate_pivot_point(Vec2 center, Vec2 hour_radial, Vec2 minute_radial,
                                   float hour_radius, float minute_radius) {
@@ -310,19 +266,9 @@ static Vec2 calculate_pivot_point(Vec2 center, Vec2 hour_radial, Vec2 minute_rad
 /* --- Connector tangents --------------------------------------------------- */
 
 /*
- * The connector is two cubic Hermite pieces, stem end -> pivot -> stem end,
- * with the tangents that minimise their summed bending energy.  The end
- * tangents keep the stems' directions, h (into the hour stem's end) and m (out
- * of the minute stem's start); their magnitudes a, b and the pivot tangent G
- * are free.  With D1, D2 the pieces' chords and L1, L2 their spans, the
- * minimum is where
- *
- *   a = 1.5 (h.D1)/L1 - 0.5 (h.G),      b = 1.5 (m.D2)/L2 - 0.5 (m.G),
- *
- *   [(8/L1 + 8/L2) I - 2 h h^T/L1 - 2 m m^T/L2] G
- *       = (12 D1 - 6 h (h.D1))/L1^2 + (12 D2 - 6 m (m.D2))/L2^2.
- *
- * The 2x2 matrix's eigenvalues are at least 6/L1 + 6/L2, so it always solves.
+ * Tangents for two cubic Hermite pieces, stem end -> pivot -> stem end, that
+ * minimize their summed bending energy with the end tangents along the stems.
+ * The pivot tangent solves a 2x2 system that is always positive definite.
  */
 static void calculate_connector_tangents(Vec2 hour_connector_point, Vec2 pivot_point,
                                          Vec2 minute_connector_point, Vec2 hour_radial_in,
@@ -387,10 +333,9 @@ static void sample_hermite_piece(int first_index, int last_index, Vec2 start_poi
   }
 }
 
-/* A straight stem from `from` to `to`, written from `first_index` on: samples
-   about MINIMUM_SAMPLE_SPACING apart over `dense_length` of arc at one end
-   (the `from` end when `dense_at_from`), where the width changes fast, and one
-   segment over the rest.  Returns the index of `to`. */
+/* Samples a straight stem into s_centerline from `first_index`: about
+   MINIMUM_SAMPLE_SPACING apart over `dense_length` at one end (`from` if
+   `dense_at_from`), one segment over the rest.  Returns the index of `to`. */
 static int sample_stem(int first_index, Vec2 from, Vec2 to, float dense_length,
                        bool dense_at_from) {
   const float length = distance_between(from, to);
@@ -420,8 +365,7 @@ static int sample_stem(int first_index, Vec2 from, Vec2 to, float dense_length,
   return index;
 }
 
-/* Builds the centerline for the given hand angles into s_centerline and
-   s_point_count; returns the index of the pivot sample. */
+/* Fills s_centerline and s_point_count; returns the pivot sample's index. */
 static int build_centerline(Vec2 center, float radius, int32_t hour_angle,
                             int32_t minute_angle) {
   const float hour_length = radius * hour_length_ratio();
@@ -436,7 +380,6 @@ static int build_centerline(Vec2 center, float radius, int32_t hour_angle,
   const Vec2 minute_connector_point = subtract_vec2(
       minute_point, multiply_vec2(minute_radial_out, minute_length * MINUTE_STEM_RATIO));
 
-  /* Placed from where the stems end, not where the hands end. */
   const Vec2 pivot_point =
       calculate_pivot_point(center, hour_radial_out, minute_radial_out,
                             hour_length * (1.0f - HOUR_STEM_RATIO),
@@ -476,16 +419,9 @@ static int build_centerline(Vec2 center, float radius, int32_t hour_angle,
 /* --- Width ---------------------------------------------------------------- */
 
 /*
- * After the swell at the hour tip, the width falls from the stroke weight to
- * the minute tip as the square of the arc still to go:
- *
- *   w = tip + (body - tip) (1 - u)^2,   u = 0 where the swell ends, 1 where
- *                                       the release starts
- *
- * There is no width set at the pivot and no special case near hand overlap:
- * the pivot sits at a near-fixed fraction of the arc for given hand
- * proportions, so the width it receives follows from the geometry, about
- * 3 px at the defaults.
+ * Past the swell the width falls from the stroke weight to the minute tip as
+ * the square of the arc still to go: w = tip + (weight - tip) (1 - u)^2, u
+ * running from 0 where the swell ends to 1 where the release starts.
  */
 static float calculate_stroke_width(float arc_length, float total_length) {
   const float swell_end = hour_swell_length();
@@ -541,8 +477,7 @@ static void build_stroke_polygon(void) {
   }
   const float total_length = s_cumulative_length[s_point_count - 1];
 
-  /* The width at the minute tip is always zero, so the outline closes there
-     to a single point. */
+  /* The fill is zero wide at the minute tip: the outline closes to a point. */
   for (int index = 0; index < s_point_count; ++index) {
     const float stroke_width = calculate_stroke_width(s_cumulative_length[index], total_length);
     const float adjusted_width = stroke_width - OUTLINE_WIDTH_COMPENSATION;
@@ -577,8 +512,7 @@ static Window *s_main_window;
 static Layer *s_canvas_layer;
 static int s_minutes; /* past twelve, 0-719 */
 
-/* The geometry is rebuilt on every draw: a draw comes once a minute, and a
-   rebuild is about a hundred square roots. */
+/* The stroke is rebuilt each draw, about a hundred square roots a minute. */
 static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const int pivot_index = build_stroke(layer_get_bounds(layer), s_minutes);
 
@@ -618,8 +552,7 @@ static uint8_t clamp_setting(int32_t value, int32_t minimum, int32_t maximum) {
   return (uint8_t)(value < minimum ? minimum : (value > maximum ? maximum : value));
 }
 
-/* Out-of-range values, from an old phone page or an old stored record, are
-   pulled into range rather than rejected. */
+/* Clamps values from an older page or stored record into range. */
 static Settings clamped_settings(Settings settings) {
   settings.version = SETTINGS_VERSION;
   settings.stroke_weight =

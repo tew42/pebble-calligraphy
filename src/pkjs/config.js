@@ -1,8 +1,7 @@
 /*
- * The settings page, built for the watch it configures: the widths have their
- * own pixel ranges and defaults per watch, matching the limits in
- * src/c/main.c.  Every value reaches the watch as an integer; Clay sends the
- * half-pixel tip slider in tenths of a pixel and a color as 0xRRGGBB.
+ * The settings page, built per watch; ranges and defaults must match
+ * src/c/main.c.  Values reach the watch as integers: the 0.5 px tip slider in
+ * tenths, colors as 0xRRGGBB.
  */
 var WATCHES = {
   emery: { width: { min: 5, max: 15, def: 6 }, tipMax: 5 },
@@ -101,9 +100,8 @@ function build(platform) {
   ];
 }
 
-/* Runs inside the settings page, so Clay passes it as source text: it can use
-   nothing from this file.  Wires the reset button to put every setting back
-   to its default. */
+/* Runs in the settings page (Clay passes it as source text), so it can use
+   nothing from this file.  Wires the reset button to restore the defaults. */
 function pageScript() {
   var page = this;
 
@@ -127,9 +125,8 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-/* Clay keeps one saved set per phone, shared by every watch; a width saved on
-   one watch can be out of range on another.  Pulls the saved widths into the
-   range of the watch being configured. */
+/* Clay keeps one saved set per phone, shared by every watch, so pull the
+   saved widths into the range of the watch being configured. */
 function savedInRange(saved, platform) {
   var watch = watchFor(platform);
   var inRange = {};
