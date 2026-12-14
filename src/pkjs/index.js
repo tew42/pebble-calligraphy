@@ -9,6 +9,7 @@
  * maintained fork, @rebble/clay, which supports gabbro.
  */
 var Clay = require('@rebble/clay');
+var hexColors = require('pebble-clay-color');
 var config = require('./config');
 
 var clay = null;
@@ -30,6 +31,7 @@ Pebble.addEventListener('showConfiguration', function () {
   var platform = activePlatform();
   clay = new Clay(config.build(platform), config.pageScript,
                   { autoHandleEvents: false });
+  hexColors(clay);
   clay.setSettings(config.savedInRange(savedSettings(), platform));
   Pebble.openURL(clay.generateUrl());
 });
